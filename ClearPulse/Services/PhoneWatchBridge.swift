@@ -1,0 +1,120 @@
+import Foundation
+import WatchConnectivity
+
+@MainActor
+final class PhoneWatchBridge: NSObject, ObservableObject {
+    @Published private(set) var isSupported: Bool = WCSession.isSupported()
+    @Published private(set) var isPaired: Bool = false
+    @Published private(set) var isWatchAppInstalled: Bool = false
+    @Published private(set) var isReachable: Bool = false
+    @Published private(set) var lastSyncedAt: Date?
+    @Published private(set) var lastStatusNote: String = "等待连接 Apple Watch"
+
+    var onIncomingMessage: ((WatchBridgeMessage) -> Void)?
+
+    override init() {
+        super.init()
+        if WCSession.isSupported() {
+            let session = WCSession.default
+            session.delegate = self
+            session.activate()
+        }
+    }
+
+    var connectionLabel: String {
+        if !isSupported { return "不支持手表" }
+        if !isPaired { return "未配对手表" }
+        if !isWatchAppInstalled { return "手表端待安装" }
+        return isReachable ? "手表已实时连通" : "手表后台同步就绪"
+    }
+
+    func pushSummary(_ payload: WatchSyncPayload) {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        guard let data = try? encoder.encode(payload) else { return }
+
+        // Persist latest state via applicationContext so Watch always gets it even when offline.
+        try? session.updateApplicationContext([WatchBridgeMessage.contextKey: data])
+
+        // Also send directly when reachable for instant UI update.
+        if session.isReachable, let dict = WatchBridgeMessage.syncSummary(payload).encodedDictionary() {
+            session.sendMessage(dict, replyHandler: nil, errorHandler: nil)
+        }
+        lastSyncedAt = Date()
+        lastStatusNote = session.isReachable ? "已实时推送至 Apple Watch" : "已写入手表待同步队列"
+    }
+
+    func send(_ message: WatchBridgeMessage) {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated, let dict = message.encodedDictionary() else { return }
+
+        if session.isReachable {
+            session.sendMessage(dict, replyHandler: nil, errorHandler: nil)
+        } else {
+            session.transferUserInfo(dict)
+        }
+        lastSyncedAt = Date()
+    }
+
+    private func refreshFlags(from session: WCSession) {
+        isPaired = session.isPaired
+        isWatchAppInstalled = session.isWatchAppInstalled
+        isReachable = session.isReachable
+        if !session.isPaired {
+            lastStatusNote = "尚未检测到已配对的 Apple Watch"
+        } else if !session.isWatchAppInstalled {
+            lastStatusNote = "请在 Watch App 中安装「清律」手表端"
+        } else if session.isReachable {
+            lastStatusNote = "Apple Watch 在线，双端实时互通中"
+        } else {
+            lastStatusNote = "Apple Watch 已配对，将在唤醒时自动同步"
+        }
+    }
+}
+
+extension PhoneWatchBridge: WCSessionDelegate {
+    nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        Task { @MainActor [weak self] in
+            self?.refreshFlags(from: session)
+        }
+    }
+
+    nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    nonisolated func sessionDidDeactivate(_ session: WCSession) {
+        session.activate()
+    }
+
+    nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        Task { @MainActor [weak self] in
+            self?.refreshFlags(from: session)
+        }
+    }
+
+    nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        Task { @MainActor [weak self] in
+            self?.refreshFlags(from: session)
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        guard let decoded = WatchBridgeMessage.decode(from: message) else { return }
+        Task { @MainActor [weak self] in
+            self?.lastSyncedAt = Date()
+            self?.onIncomingMessage?(decoded)
+        }
+    }
+
+    nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+        guard let decoded = WatchBridgeMessage.decode(from: userInfo) else { return }
+        Task { @MainActor [weak self] in
+            self?.lastSyncedAt = Date()
+            self?.onIncomingMessage?(decoded)
+        }
+    }
+}

@@ -1,0 +1,226 @@
+import XCTest
+@testable import ClearPulse
+
+final class ClearPulseTests: XCTestCase {
+
+    func testSleepNightNormalizesOverlapsAndComputesEfficiency() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        let wakeDate = cal.date(from: DateComponents(year: 2026, month: 12, day: 17))!
+        let bedStart = cal.date(from: DateComponents(year: 2026, month: 12, day: 16, hour: 23, minute: 0))!
+
+        let segments: [SleepStageSegment] = [
+            // In-bed covers full 8 hours (480 min)
+            SleepStageSegment(stage: .inBed, startDate: bedStart, endDate: bedStart.addingTimeInterval(480 * 60)),
+            // Core 0..180 min
+            SleepStageSegment(stage: .core, startDate: bedStart, endDate: bedStart.addingTimeInterval(180 * 60)),
+            // Overlapping deep 60..120 min (must win over core, not double-count!)
+            SleepStageSegment(stage: .deep, startDate: bedStart.addingTimeInterval(60 * 60), endDate: bedStart.addingTimeInterval(120 * 60)),
+            // REM 180..300 min (120 min)
+            SleepStageSegment(stage: .rem, startDate: bedStart.addingTimeInterval(180 * 60), endDate: bedStart.addingTimeInterval(300 * 60)),
+            // Awake 300..330 min (30 min)
+            SleepStageSegment(stage: .awake, startDate: bedStart.addingTimeInterval(300 * 60), endDate: bedStart.addingTimeInterval(330 * 60)),
+            // Core 330..450 min (120 min)
+            SleepStageSegment(stage: .core, startDate: bedStart.addingTimeInterval(330 * 60), endDate: bedStart.addingTimeInterval(450 * 60))
+        ]
+
+        let night = HealthAnalyticsEngine.buildSleepNight(from: segments, wakeDate: wakeDate, calendar: cal)
+        XCTAssertEqual(night.deepMinutes, 60, accuracy: 0.1)
+        XCTAssertEqual(night.coreMinutes, 240, accuracy: 0.1)
+        XCTAssertEqual(night.remMinutes, 120, accuracy: 0.1)
+        XCTAssertEqual(night.awakeMinutes, 30, accuracy: 0.1)
+        XCTAssertEqual(night.totalAsleepMinutes, 420, accuracy: 0.1)
+        XCTAssertEqual(night.efficiencyPercent, 420.0 / 480.0 * 100.0, accuracy: 0.2)
+    }
+
+    func testHeartRateZonesAndPaceCalculation() {
+        let samples = [
+            HeartRatePoint(offsetSeconds: 0, bpm: 105),   // Z1 (<114)
+            HeartRatePoint(offsetSeconds: 60, bpm: 125),  // Z2 (114-133)
+            HeartRatePoint(offsetSeconds: 120, bpm: 145), // Z3 (133-152)
+            HeartRatePoint(offsetSeconds: 180, bpm: 162), // Z4 (152-171)
+            HeartRatePoint(offsetSeconds: 240, bpm: 176)  // Z5 (>=171)
+        ]
+        let zones = HealthAnalyticsEngine.computeHeartRateZones(samples: samples, estimatedMaxHR: 190)
+        XCTAssertEqual(zones.count, 5)
+        let ratioSum = zones.reduce(0.0) { $0 + $1.ratio }
+        XCTAssertEqual(ratioSum, 1.0, accuracy: 0.001)
+        XCTAssertTrue(zones.allSatisfy { $0.minutes > 0 })
+
+        let run = WorkoutRecord(
+            kind: .running,
+            startDate: Date(),
+            endDate: Date().addingTimeInterval(1500),
+            durationSeconds: 1500,
+            activeEnergyKcal: 300,
+            distanceKm: 5.0
+        )
+        XCTAssertEqual(run.formattedPace, "5'00\"/km")
+    }
+
+    func testReadinessIsHonestNilWhenInsufficientData() {
+        let report = HealthAnalyticsEngine.analyze(
+            todayActivity: DailyActivitySummary(date: Date()),
+            recentActivities: [],
+            lastSleep: nil,
+            recentSleeps: [],
+            todayRecovery: nil,
+            recentRecoveries: [],
+            workouts: [],
+            guidedSessions: [],
+            goals: UserGoals(),
+            latestCheckIn: nil
+        )
+        XCTAssertNil(report.score)
+        XCTAssertEqual(report.level, .collecting)
+        XCTAssertFalse(report.insights.isEmpty)
+    }
+
+    func testPushUpsAndSquatsAnalyticsAndPRTracking() {
+        let now = Date()
+        let pushSession1 = GuidedWorkoutSession(
+            mode: .pushUps,
+            startDate: now.addingTimeInterval(-3600),
+            endDate: now.addingTimeInterval(-3000),
+            durationSeconds: 600,
+            sets: [
+                ExerciseSetRecord(setNumber: 1, reps: 25, durationSeconds: 50),
+                ExerciseSetRecord(setNumber: 2, reps: 20, durationSeconds: 45)
+            ],
+            sourceDevice: .appleWatch
+        )
+        let squatSession = GuidedWorkoutSession(
+            mode: .squats,
+            startDate: now.addingTimeInterval(-1800),
+            endDate: now.addingTimeInterval(-1200),
+            durationSeconds: 600,
+            sets: [
+                ExerciseSetRecord(setNumber: 1, reps: 30, durationSeconds: 55, weightKg: 10),
+                ExerciseSetRecord(setNumber: 2, reps: 28, durationSeconds: 52, weightKg: 10)
+            ],
+            sourceDevice: .appleWatch
+        )
+
+        XCTAssertEqual(pushSession1.totalReps, 45)
+        XCTAssertEqual(pushSession1.bestSetReps, 25)
+        XCTAssertEqual(squatSession.totalReps, 58)
+        XCTAssertEqual(squatSession.bestSetReps, 30)
+        XCTAssertGreaterThan(squatSession.estimatedKcal, 20)
+
+        let dataset = SampleDataProvider.makeDataset(referenceDate: now)
+        let report = HealthAnalyticsEngine.analyze(
+            todayActivity: dataset.activities.last!,
+            recentActivities: dataset.activities,
+            lastSleep: dataset.sleeps.last,
+            recentSleeps: dataset.sleeps,
+            todayRecovery: dataset.recoveries.last,
+            recentRecoveries: dataset.recoveries,
+            workouts: dataset.workouts,
+            guidedSessions: [pushSession1, squatSession],
+            goals: UserGoals(),
+            latestCheckIn: WatchCheckIn(feeling: .energized, timestamp: now, source: .appleWatch),
+            rangeDays: 7,
+            now: now
+        )
+
+        XCTAssertNotNil(report.score)
+        XCTAssertLessThanOrEqual(report.insights.count, 3)
+        let pushStat = report.featuredModeStats.first(where: { $0.mode == .pushUps })
+        let squatStat = report.featuredModeStats.first(where: { $0.mode == .squats })
+        XCTAssertEqual(pushStat?.totalReps, 45)
+        XCTAssertEqual(pushStat?.bestSetReps, 25)
+        XCTAssertEqual(squatStat?.totalReps, 58)
+        XCTAssertEqual(squatStat?.bestSetReps, 30)
+    }
+
+    func testWatchBridgeMessageRoundTripEncoding() {
+        let payload = WatchSyncPayload(
+            readinessScore: 86,
+            readinessLevel: "状态充沛",
+            headline: "恢复良好",
+            steps: 8500,
+            stepsGoal: 8000,
+            activeKcal: 480,
+            activeKcalGoal: 450,
+            exerciseMinutes: 40,
+            exerciseMinutesGoal: 30,
+            sleepMinutes: 460,
+            sleepTargetMinutes: 450,
+            deepMinutes: 98,
+            remMinutes: 105,
+            sleepEfficiency: 93,
+            restingHeartRate: 56,
+            hrvSDNN: 64,
+            latestHeartRate: 68,
+            waterCups: 5,
+            waterGoal: 8,
+            todayPushUps: 80,
+            todaySquats: 72,
+            latestWorkoutTitle: "俯卧撑",
+            latestWorkoutSubtitle: "4 组 · 共 80 次",
+            latestFeeling: .energized
+        )
+
+        let messages: [WatchBridgeMessage] = [
+            .syncSummary(payload),
+            .requestRefresh,
+            .submitCheckIn(WatchCheckIn(feeling: .steady, source: .appleWatch)),
+            .logWaterDelta(1),
+            .liveWorkoutUpdate(LiveWorkoutState(
+                sessionId: UUID(),
+                mode: .squats,
+                sourceDevice: .appleWatch,
+                startedAt: Date(),
+                currentSetNumber: 2,
+                currentReps: 15,
+                completedReps: 25,
+                completedSets: 1,
+                isResting: false,
+                restRemainingSeconds: 0
+            )),
+            .phoneNudge("起来动一动")
+        ]
+
+        for msg in messages {
+            guard let dict = msg.encodedDictionary(),
+                  let decoded = WatchBridgeMessage.decode(from: dict) else {
+                XCTFail("Failed round-trip encoding for \(msg)")
+                continue
+            }
+            XCTAssertNotNil(decoded)
+        }
+    }
+
+    func testLocalDataStorePersistsAndReloadsGuidedSessions() throws {
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("ClearPulseTest-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let store = LocalDataStore(inMemory: false, directoryURL: tmp)
+        var state = store.load()
+        state.goals.dailySteps = 10000
+        state.guidedSessions.append(GuidedWorkoutSession(
+            mode: .pushUps,
+            startDate: Date().addingTimeInterval(-300),
+            endDate: Date(),
+            durationSeconds: 300,
+            sets: [ExerciseSetRecord(setNumber: 1, reps: 30, durationSeconds: 60)],
+            sourceDevice: .iPhone
+        ))
+        store.save(state)
+
+        let reloaded = LocalDataStore(inMemory: false, directoryURL: tmp).load()
+        XCTAssertEqual(reloaded.goals.dailySteps, 10000)
+        XCTAssertEqual(reloaded.guidedSessions.count, 1)
+        XCTAssertEqual(reloaded.guidedSessions.first?.totalReps, 30)
+    }
+
+    func testSampleDatasetProvidesComplete30DayCoverage() {
+        let ds = SampleDataProvider.makeDataset()
+        XCTAssertEqual(ds.activities.count, 30)
+        XCTAssertEqual(ds.sleeps.count, 30)
+        XCTAssertEqual(ds.recoveries.count, 30)
+        XCTAssertFalse(ds.workouts.isEmpty)
+        XCTAssertTrue(ds.guidedSessions.contains(where: { $0.mode == .pushUps }))
+        XCTAssertTrue(ds.guidedSessions.contains(where: { $0.mode == .squats }))
+    }
+}

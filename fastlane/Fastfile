@@ -1,0 +1,377 @@
+require "shellwords"
+require "fileutils"
+require "tmpdir"
+require "plist"
+require "xcodeproj"
+
+default_platform(:ios)
+
+# Public repository. Signing repository URL, certificate ID, and passwords
+# come strictly from GitHub Actions secrets.
+IOS_BUNDLE_ID = "com.rookiei1.clearpulse"
+WATCH_BUNDLE_ID = "com.rookiei1.clearpulse.watchkitapp"
+APP_SKU = "clearpulse-ios-001"
+MATCH_BRANCH = "signing-assets-v2"
+PROJECT_ROOT = File.expand_path("..", File.dirname(__FILE__))
+require File.join(PROJECT_ROOT, "ci", "signing_identity")
+
+def append_summary(text)
+  path = ENV["GITHUB_STEP_SUMMARY"]
+  File.open(path, "a") { |file| file.puts(text) } unless path.to_s.empty?
+  UI.message(text)
+end
+
+def raise_if_agreement(error)
+  message = error.to_s
+  return unless message.include?("REQUIRED_AGREEMENTS") || message.include?("required agreement")
+  UI.user_error!(<<~MSG)
+    Apple 返回 REQUIRED_AGREEMENTS_MISSING_OR_EXPIRED。账号中存在必须同意的协议缺失或过期，签名和上传已暂停。
+    打开 https://appstoreconnect.apple.com/business
+    路径：App Store Connect → 商务（Business）→ 协议、税务和银行业务，由账号持有人查看并接受当前提示协议。
+    完成后回复「已完成」，核对后再继续发布。
+  MSG
+end
+
+def apple_call
+  yield
+rescue => error
+  raise_if_agreement(error)
+  raise
+end
+
+def healthkit_capability_type
+  types = Spaceship::ConnectAPI::BundleIdCapability::Type
+  if types.const_defined?(:HEALTHKIT)
+    types::HEALTHKIT
+  elsif types.const_defined?(:HEALTH_KIT)
+    types::HEALTH_KIT
+  else
+    "HEALTHKIT"
+  end
+end
+
+def bundle_has_healthkit?(bundle)
+  return false if bundle.nil?
+  caps = apple_call { bundle.get_capabilities } || []
+  caps.any? { |c| c.capability_type.to_s.upcase.include?("HEALTH") }
+rescue
+  false
+end
+
+platform :ios do
+  private_lane :apple_api do
+    ensure_env_vars(env_vars: ["ASC_KEY_ID", "ASC_ISSUER_ID", "ASC_KEY_PATH"])
+    app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_filepath: ENV.fetch("ASC_KEY_PATH"),
+      duration: 1200,
+      in_house: false
+    )
+  end
+
+  private_lane :registration_report do
+    ios_bundle = apple_call { Spaceship::ConnectAPI::BundleId.find(IOS_BUNDLE_ID) }
+    watch_bundle = apple_call { Spaceship::ConnectAPI::BundleId.find(WATCH_BUNDLE_ID) }
+    app = apple_call { Spaceship::ConnectAPI::App.find(IOS_BUNDLE_ID) }
+    has_hk = bundle_has_healthkit?(ios_bundle)
+
+    missing = []
+    if ios_bundle.nil?
+      missing << "Developer iPhone App ID 未注册：#{IOS_BUNDLE_ID}（Capabilities 需勾选 HealthKit）。"
+    elsif !has_hk
+      missing << "Developer iPhone App ID #{IOS_BUNDLE_ID} 尚未开启 HealthKit capability。"
+    end
+    if watch_bundle.nil?
+      missing << "Developer Watch App ID 未注册：#{WATCH_BUNDLE_ID}（基础能力，无需额外勾 HealthKit）。"
+    end
+    if app.nil?
+      missing << "App Store Connect 应用记录未创建。打开 https://appstoreconnect.apple.com/apps → ＋ → New App：平台 iOS；名称 清律 ClearPulse（若重名可用 清律 - 极简运动与睡眠分析）；主要语言 简体中文；Bundle ID #{IOS_BUNDLE_ID}；SKU #{APP_SKU}。"
+    end
+    { ios_bundle: ios_bundle, watch_bundle: watch_bundle, has_hk: has_hk, app: app, missing: missing }
+  end
+
+  private_lane :ensure_registration do |options|
+    report = registration_report
+
+    ios_bundle = report[:ios_bundle]
+    if ios_bundle.nil?
+      ios_bundle = apple_call do
+        Spaceship::ConnectAPI::BundleId.create(
+          name: "ClearPulse",
+          platform: "IOS",
+          identifier: IOS_BUNDLE_ID
+        )
+      end
+      append_summary("Created Developer App ID `#{IOS_BUNDLE_ID}`.")
+    end
+
+    unless bundle_has_healthkit?(ios_bundle)
+      apple_call do
+        ios_bundle.create_capability(healthkit_capability_type)
+      end
+      append_summary("Enabled HealthKit capability on `#{IOS_BUNDLE_ID}`.")
+    end
+
+    if report[:watch_bundle].nil?
+      apple_call do
+        Spaceship::ConnectAPI::BundleId.create(
+          name: "ClearPulse Watch",
+          platform: "IOS",
+          identifier: WATCH_BUNDLE_ID
+        )
+      end
+      append_summary("Created Developer Watch App ID `#{WATCH_BUNDLE_ID}`.")
+    end
+
+    if report[:app].nil?
+      created_name = nil
+      ["清律 ClearPulse", "清律 - 极简运动与睡眠", "ClearPulse 清律"].each do |name|
+        begin
+          apple_call do
+            produce(
+              api_key: options.fetch(:api_key),
+              app_identifier: IOS_BUNDLE_ID,
+              app_name: name,
+              language: "zh-Hans",
+              app_version: "1.0.0",
+              sku: APP_SKU,
+              platforms: ["ios"],
+              skip_devcenter: true
+            )
+          end
+          created_name = name
+          break
+        rescue => error
+          raise_if_agreement(error)
+          UI.important("Could not create App Store Connect record named #{name}: #{error.message}")
+        end
+      end
+      if created_name.nil?
+        UI.user_error!("App Store Connect 应用记录仍未创建。请到 https://appstoreconnect.apple.com/apps 手动新建：平台 iOS，名称 清律 ClearPulse（或 清律 - 极简运动与睡眠），主要语言简体中文，Bundle ID #{IOS_BUNDLE_ID}，SKU #{APP_SKU}。")
+      end
+      append_summary("Created App Store Connect record `#{created_name}` / `#{APP_SKU}`.")
+    end
+  end
+
+  desc "Read Apple registration, HealthKit capability, and existing signing identity. Do not create or upload."
+  lane :diagnose do
+    api_key = apple_api
+    report = registration_report
+    identity = install_existing_identity(api_key: api_key)
+    if report[:missing].empty?
+      append_summary("### Diagnosis passed\n- iOS Bundle ID `#{IOS_BUNDLE_ID}` (HealthKit enabled)\n- Watch Bundle ID `#{WATCH_BUNDLE_ID}`\n- App Store Connect app `#{report[:app].id}`\n- Existing distribution identity for Team `#{identity[:team_id]}` decrypted and matched. No certificate was created.")
+      UI.success("Read-only diagnosis passed.")
+    else
+      append_summary("### Registration still required\n" + report[:missing].map { |item| "- #{item}" }.join("\n"))
+      UI.user_error!("Registration is incomplete:\n" + report[:missing].join("\n"))
+    end
+  end
+
+  private_lane :install_existing_identity do |options|
+    ensure_env_vars(env_vars: ["MATCH_PASSWORD", "SIGNING_CERTIFICATE_ID", "SIGNING_STORE_URL"])
+    certificate_id = ENV.fetch("SIGNING_CERTIFICATE_ID")
+    remote = apple_call { Spaceship::ConnectAPI::Certificate.get(certificate_id: certificate_id) }
+    UI.user_error!("The signing certificate is not available in this Apple Team. Refusing to create a new one.") if remote.nil?
+    UI.user_error!("Expected a valid existing Distribution certificate. Refusing to create or revoke one.") unless remote.valid? && ["DISTRIBUTION", "IOS_DISTRIBUTION"].include?(remote.certificate_type)
+    setup_ci(timeout: 0) if ENV["CI"]
+    ENV["MATCH_READONLY"] = "true"
+    keychain_name = ENV.fetch("MATCH_KEYCHAIN_NAME", "login.keychain")
+    keychain_path = FastlaneCore::Helper.keychain_path(keychain_name)
+    raw = Dir.mktmpdir("clearpulse-identity-", ENV.fetch("RUNNER_TEMP", Dir.tmpdir))
+    begin
+      match(
+        type: "appstore",
+        platform: "ios",
+        app_identifier: [IOS_BUNDLE_ID, WATCH_BUNDLE_ID],
+        api_key: options.fetch(:api_key),
+        git_url: ENV.fetch("SIGNING_STORE_URL"),
+        git_branch: MATCH_BRANCH,
+        clone_branch_directly: true,
+        readonly: true,
+        certificate_id: certificate_id,
+        skip_provisioning_profiles: true,
+        renew_expired_certs: false,
+        output_path: raw,
+        keychain_name: keychain_name,
+        keychain_password: ENV.fetch("MATCH_KEYCHAIN_PASSWORD", ""),
+        skip_docs: true
+      )
+      identity = ClearPulseSigning.verify_identity(
+        raw: raw,
+        cert_id: certificate_id,
+        apple_certificate: remote.certificate_content,
+        keychain: keychain_path
+      )
+      identity[:keychain_path] = keychain_path
+      append_summary("### Existing identity verified\nThe saved distribution certificate decrypted, matched Apple's current certificate and private key, and passed a codesign probe. No certificate was created, renewed or revoked.")
+      identity
+    ensure
+      FileUtils.remove_entry_secure(raw) if raw && File.directory?(raw)
+    end
+  end
+
+  private_lane :prepare_profiles do |options|
+    identity = options.fetch(:identity)
+    api_key = options.fetch(:api_key)
+    force_renew = ENV["RENEW_PROFILES"] == "true"
+    directory = File.join(ENV.fetch("RUNNER_TEMP", Dir.tmpdir), "clearpulse-profiles")
+    FileUtils.mkdir_p(directory, mode: 0o700)
+
+    specs = [
+      { bundle: IOS_BUNDLE_ID, filename: "ClearPulse.mobileprovision", target: "ClearPulse", healthkit: true },
+      { bundle: WATCH_BUNDLE_ID, filename: "ClearPulseWatch.mobileprovision", target: "ClearPulseWatch", healthkit: false }
+    ]
+
+    results = {}
+    specs.each do |spec|
+      get_provisioning_profile(
+        api_key: api_key,
+        app_identifier: spec[:bundle],
+        platform: "ios",
+        cert_id: ENV.fetch("SIGNING_CERTIFICATE_ID"),
+        force: force_renew,
+        skip_certificate_verification: false,
+        skip_install: true,
+        output_path: directory,
+        filename: spec[:filename]
+      )
+      path = File.join(directory, spec[:filename])
+      path = lane_context[SharedValues::SIGH_PROFILE_PATH] unless File.file?(path)
+      UI.user_error!("App Store profile was not written for #{spec[:bundle]}") if path.to_s.empty? || !File.file?(path)
+
+      profile = ClearPulseSigning.verify_profile(
+        path: path,
+        bundle_id: spec[:bundle],
+        identity: identity,
+        require_healthkit: spec[:healthkit]
+      )
+      uuid = profile.fetch("UUID")
+      name = profile.fetch("Name")
+
+      ["Library/Developer/Xcode/UserData/Provisioning Profiles", "Library/MobileDevice/Provisioning Profiles"].each do |relative|
+        dest_dir = File.join(Dir.home, relative)
+        FileUtils.mkdir_p(dest_dir)
+        FileUtils.cp(path, File.join(dest_dir, "#{uuid}.mobileprovision"))
+      end
+
+      results[spec[:bundle]] = { name: name, uuid: uuid, target: spec[:target] }
+      UI.message("Prepared profile for #{spec[:bundle]}: #{name} (#{uuid})")
+    end
+
+    append_summary("### Dual-target profiles ready\nPrepared iOS (`#{IOS_BUNDLE_ID}` + HealthKit) and Watch (`#{WATCH_BUNDLE_ID}`) App Store profiles bound to the existing certificate. No new certificate was created.")
+    results
+  end
+
+  desc "Register/verify iPhone + Watch App IDs (with HealthKit) and profiles using the existing certificate."
+  lane :bootstrap do
+    api_key = apple_api
+    ensure_registration(api_key: api_key)
+    identity = install_existing_identity(api_key: api_key)
+    prepare_profiles(api_key: api_key, identity: identity)
+    UI.success("Bootstrap finished. Nothing was uploaded and no certificate was created.")
+  end
+
+  desc "Sign the dual-target iPhone + Watch app with existing identity, verify archive & IPA, and upload to TestFlight."
+  lane :release_testflight do
+    api_key = apple_api
+    ensure_registration(api_key: api_key)
+    identity = install_existing_identity(api_key: api_key)
+    profiles = prepare_profiles(api_key: api_key, identity: identity)
+
+    project_path = File.join(PROJECT_ROOT, "ClearPulse.xcodeproj")
+    project = Xcodeproj::Project.open(project_path)
+
+    profiles.each do |bundle_id, pinfo|
+      target = project.targets.find { |t| t.name == pinfo[:target] }
+      UI.user_error!("Target not found in Xcode project: #{pinfo[:target]}") if target.nil?
+      cfg = target.build_configurations.find { |c| c.name == "Release" }
+      UI.user_error!("Release config missing for #{pinfo[:target]}") if cfg.nil?
+      settings = cfg.build_settings
+      settings.keys.grep(/\A(?:PROVISIONING_PROFILE(?:_SPECIFIER)?|CODE_SIGN_IDENTITY)(?:\[.*\])?\z/).each { |k| settings.delete(k) }
+      settings["CODE_SIGN_STYLE"] = "Manual"
+      settings["DEVELOPMENT_TEAM"] = identity[:team_id]
+      settings["CODE_SIGN_IDENTITY"] = identity[:fingerprint]
+      settings["PROVISIONING_PROFILE_SPECIFIER"] = pinfo[:name]
+    end
+    project.save
+
+    version = get_version_number(xcodeproj: project_path, target: "ClearPulse", configuration: "Release")
+    latest = latest_testflight_build_number(
+      api_key: api_key,
+      app_identifier: IOS_BUNDLE_ID,
+      version: version,
+      initial_build_number: 0
+    )
+    build_number = [latest.to_i + 1, ENV.fetch("GITHUB_RUN_NUMBER", "1").to_i].max
+
+    archive_path = File.join(PROJECT_ROOT, "build", "ClearPulse.xcarchive")
+    export_dir = File.join(PROJECT_ROOT, "build", "ios", "ipa")
+    derived_dir = File.join(ENV.fetch("RUNNER_TEMP", Dir.tmpdir), "ClearPulseDerivedData")
+    export_plist = File.join(ENV.fetch("RUNNER_TEMP", Dir.tmpdir), "ClearPulse-ExportOptions.plist")
+    FileUtils.mkdir_p(File.dirname(archive_path))
+    FileUtils.mkdir_p(export_dir)
+
+    sh(
+      "xcodebuild",
+      "-project", project_path,
+      "-scheme", "ClearPulse",
+      "-configuration", "Release",
+      "-destination", "generic/platform=iOS",
+      "-derivedDataPath", derived_dir,
+      "-archivePath", archive_path,
+      "archive",
+      "CODE_SIGN_STYLE=Manual",
+      "DEVELOPMENT_TEAM=#{identity[:team_id]}",
+      "CODE_SIGN_IDENTITY=#{identity[:fingerprint]}",
+      "CODE_SIGNING_ALLOWED=YES",
+      "CODE_SIGNING_REQUIRED=YES",
+      "CURRENT_PROJECT_VERSION=#{build_number}",
+      "OTHER_CODE_SIGN_FLAGS=--keychain #{identity[:keychain_path]}"
+    )
+
+    export_options = {
+      "method" => "app-store-connect",
+      "destination" => "export",
+      "signingStyle" => "manual",
+      "teamID" => identity[:team_id],
+      "signingCertificate" => identity[:fingerprint],
+      "provisioningProfiles" => {
+        IOS_BUNDLE_ID => profiles[IOS_BUNDLE_ID][:uuid],
+        WATCH_BUNDLE_ID => profiles[WATCH_BUNDLE_ID][:uuid]
+      },
+      "manageAppVersionAndBuildNumber" => false
+    }
+    File.write(export_plist, export_options.to_plist)
+
+    sh(
+      "xcodebuild",
+      "-exportArchive",
+      "-archivePath", archive_path,
+      "-exportOptionsPlist", export_plist,
+      "-exportPath", export_dir
+    )
+
+    ipas = Dir.glob(File.join(export_dir, "*.ipa"))
+    UI.user_error!("Expected exactly one exported IPA; found #{ipas.size}") unless ipas.size == 1
+    ipa_path = ipas.first
+
+    sh(
+      "python3", File.join(PROJECT_ROOT, "ci", "verify_release.py"),
+      "--archive", archive_path,
+      "--ipa", ipa_path,
+      "--team-id", identity[:team_id],
+      "--version", version,
+      "--build-number", build_number.to_s
+    )
+
+    fresh_api_key = apple_api
+    upload_to_testflight(
+      api_key: fresh_api_key,
+      app_identifier: IOS_BUNDLE_ID,
+      ipa: ipa_path,
+      skip_waiting_for_build_processing: false
+    )
+    append_summary("### TestFlight upload complete\nVersion `#{version}` build `#{build_number}` (iPhone + Apple Watch SE 2 companion) uploaded and processed by Apple. This is TestFlight beta, not App Store release.")
+  end
+end

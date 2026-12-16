@@ -1,0 +1,17 @@
+.DS_Store
+build/
+ClearPulse.xcodeproj/
+*.xcarchive
+*.ipa
+*.p8
+*.p12
+*.cer
+*.pem
+*.mobileprovision
+.env
+fastlane/report.xml
+fastlane/Preview.html
+fastlane/screenshots
+fastlane/test_output
+__pycache__/
+*.pyc
