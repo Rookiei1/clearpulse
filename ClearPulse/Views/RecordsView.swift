@@ -488,7 +488,7 @@ struct RecordsView: View {
                     .chartYScale(domain: ["清醒", "REM", "核心", "深睡"])
                     .chartXAxis {
                         AxisMarks(values: .automatic(desiredCount: 4)) { _ in
-                            AxisValueLabel(format: .dateTime.hour().minute())
+                            AxisValueLabel(format: Date.FormatStyle.dateTime.hour().minute())
                                 .font(.system(size: 10))
                                 .foregroundStyle(ClearTheme.inkSecondary)
                         }

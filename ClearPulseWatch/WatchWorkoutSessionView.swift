@@ -32,74 +32,76 @@ struct WatchWorkoutSessionView: View {
     private let indigoAccent = Color(red: 0.45, green: 0.54, blue: 0.98)
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 10) {
-                HStack {
-                    Image(systemName: mode.symbolName)
-                        .foregroundStyle(mintAccent)
-                    Text(mode.displayName)
-                        .font(.system(size: 14, weight: .semibold))
-                    Spacer()
-                    Text("第\(completedSets.count + 1)组")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(mintAccent)
-                }
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 10) {
+                    HStack {
+                        Image(systemName: mode.symbolName)
+                            .foregroundStyle(mintAccent)
+                        Text(mode.displayName)
+                            .font(.system(size: 14, weight: .semibold))
+                        Spacer()
+                        Text("第\(completedSets.count + 1)组")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(mintAccent)
+                    }
 
-                if isResting {
-                    restPanel
-                } else if mode.trackingStyle == .reps {
-                    repsPanel
-                } else {
-                    durationPanel
-                }
+                    if isResting {
+                        restPanel
+                    } else if mode.trackingStyle == .reps {
+                        repsPanel
+                    } else {
+                        durationPanel
+                    }
 
-                if mode.supportsMotionAssist && motionAssist.isAvailable && !isResting {
-                    Toggle(isOn: Binding(
-                        get: { motionAssist.isActive },
-                        set: { enabled in
-                            if enabled {
-                                motionAssist.start {
-                                    currentReps += 1
-                                    crownReps = Double(currentReps)
-                                    pushLiveState()
+                    if mode.supportsMotionAssist && motionAssist.isAvailable && !isResting {
+                        Toggle(isOn: Binding(
+                            get: { motionAssist.isActive },
+                            set: { enabled in
+                                if enabled {
+                                    motionAssist.start {
+                                        currentReps += 1
+                                        crownReps = Double(currentReps)
+                                        pushLiveState()
+                                    }
+                                } else {
+                                    motionAssist.stop()
                                 }
-                            } else {
-                                motionAssist.stop()
                             }
+                        )) {
+                            Text("体感计次")
+                                .font(.system(size: 12, weight: .medium))
                         }
-                    )) {
-                        Text("体感计次")
-                            .font(.system(size: 12, weight: .medium))
+                        .tint(mintAccent)
+                        .padding(.horizontal, 4)
                     }
-                    .tint(mintAccent)
-                    .padding(.horizontal, 4)
-                }
 
-                HStack(spacing: 6) {
-                    Button {
-                        completeSet()
-                    } label: {
-                        Text("下组")
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(indigoAccent)
-                    .disabled(mode.trackingStyle == .reps ? currentReps == 0 : setElapsedSeconds == 0)
+                    HStack(spacing: 6) {
+                        Button {
+                            completeSet()
+                        } label: {
+                            Text("下组")
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(indigoAccent)
+                        .disabled(mode.trackingStyle == .reps ? currentReps == 0 : setElapsedSeconds == 0)
 
-                    Button {
-                        finishAndSync()
-                    } label: {
-                        Text("完成")
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity)
+                        Button {
+                            finishAndSync()
+                        } label: {
+                            Text("完成")
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(mintAccent)
+                        .disabled(completedSets.isEmpty && currentReps == 0 && setElapsedSeconds < 5)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(mintAccent)
-                    .disabled(completedSets.isEmpty && currentReps == 0 && setElapsedSeconds < 5)
                 }
+                .padding(.horizontal, 4)
             }
-            .padding(.horizontal, 4)
         }
         .focusable(mode.trackingStyle == .reps && !isResting)
         .digitalCrownRotation(

@@ -9,6 +9,14 @@ on:
       - "RELEASE.md"
       - "项目说明.md"
   workflow_dispatch:
+    inputs:
+      runner:
+        description: macOS runner image
+        type: choice
+        options:
+          - macos-26
+          - macos-15
+        default: macos-26
 
 permissions:
   contents: read
@@ -20,7 +28,7 @@ concurrency:
 jobs:
   test:
     name: Build iOS + Watch, Unit Tests & Screenshots
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -37,13 +45,16 @@ jobs:
             exit 1
           fi
 
-      - name: Select Xcode 26.6
+      - name: Select Xcode 26
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -d /Applications/Xcode_26.6.app ]]; then
-            sudo xcode-select -s /Applications/Xcode_26.6.app
-          fi
+          for candidate in /Applications/Xcode_26.6.app /Applications/Xcode_26.5.app /Applications/Xcode_26.4.1.app /Applications/Xcode_26.3.app; do
+            if [[ -d "$candidate" ]]; then
+              sudo xcode-select -s "$candidate"
+              break
+            fi
+          done
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --sdk iphonesimulator --show-sdk-version

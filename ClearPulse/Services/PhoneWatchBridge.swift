@@ -61,15 +61,15 @@ final class PhoneWatchBridge: NSObject, ObservableObject {
         lastSyncedAt = Date()
     }
 
-    private func refreshFlags(from session: WCSession) {
-        isPaired = session.isPaired
-        isWatchAppInstalled = session.isWatchAppInstalled
-        isReachable = session.isReachable
-        if !session.isPaired {
+    private func applyFlags(paired: Bool, installed: Bool, reachable: Bool) {
+        isPaired = paired
+        isWatchAppInstalled = installed
+        isReachable = reachable
+        if !paired {
             lastStatusNote = "尚未检测到已配对的 Apple Watch"
-        } else if !session.isWatchAppInstalled {
+        } else if !installed {
             lastStatusNote = "请在 Watch App 中安装「清律」手表端"
-        } else if session.isReachable {
+        } else if reachable {
             lastStatusNote = "Apple Watch 在线，双端实时互通中"
         } else {
             lastStatusNote = "Apple Watch 已配对，将在唤醒时自动同步"
@@ -79,8 +79,11 @@ final class PhoneWatchBridge: NSObject, ObservableObject {
 
 extension PhoneWatchBridge: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        let paired = session.isPaired
+        let installed = session.isWatchAppInstalled
+        let reachable = session.isReachable
         Task { @MainActor [weak self] in
-            self?.refreshFlags(from: session)
+            self?.applyFlags(paired: paired, installed: installed, reachable: reachable)
         }
     }
 
@@ -91,14 +94,20 @@ extension PhoneWatchBridge: WCSessionDelegate {
     }
 
     nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        let paired = session.isPaired
+        let installed = session.isWatchAppInstalled
+        let reachable = session.isReachable
         Task { @MainActor [weak self] in
-            self?.refreshFlags(from: session)
+            self?.applyFlags(paired: paired, installed: installed, reachable: reachable)
         }
     }
 
     nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        let paired = session.isPaired
+        let installed = session.isWatchAppInstalled
+        let reachable = session.isReachable
         Task { @MainActor [weak self] in
-            self?.refreshFlags(from: session)
+            self?.applyFlags(paired: paired, installed: installed, reachable: reachable)
         }
     }
 

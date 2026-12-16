@@ -27,23 +27,28 @@ final class SquatMotionAssist: ObservableObject {
 
         motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
         motionManager.startDeviceMotionUpdates(to: .main) { [weak self] motion, _ in
-            guard let self, let motion else { return }
-            // Project userAcceleration along gravity vector to isolate vertical movement.
+            guard let motion else { return }
             let g = motion.gravity
             let a = motion.userAcceleration
             let vertical = -(a.x * g.x + a.y * g.y + a.z * g.z)
-            self.smoothedVertical = self.smoothedVertical * 0.72 + vertical * 0.28
+            Task { @MainActor [weak self] in
+                self?.processVerticalSample(vertical)
+            }
+        }
+    }
 
-            let now = Date()
-            if self.smoothedVertical < -0.22 {
-                self.sawDescentDip = true
-            } else if self.sawDescentDip && self.smoothedVertical > 0.24 {
-                if now.timeIntervalSince(self.lastRepTime) >= 0.95 {
-                    self.lastRepTime = now
-                    self.sawDescentDip = false
-                    WKInterfaceDevice.current().play(.directionUp)
-                    self.onRepDetected?()
-                }
+    private func processVerticalSample(_ vertical: Double) {
+        guard isActive else { return }
+        smoothedVertical = smoothedVertical * 0.72 + vertical * 0.28
+        let now = Date()
+        if smoothedVertical < -0.22 {
+            sawDescentDip = true
+        } else if sawDescentDip && smoothedVertical > 0.24 {
+            if now.timeIntervalSince(lastRepTime) >= 0.95 {
+                lastRepTime = now
+                sawDescentDip = false
+                WKInterfaceDevice.current().play(.directionUp)
+                onRepDetected?()
             }
         }
     }

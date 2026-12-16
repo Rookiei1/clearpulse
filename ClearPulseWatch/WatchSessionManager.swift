@@ -198,11 +198,11 @@ final class WatchSessionManager: NSObject, ObservableObject {
 
 extension WatchSessionManager: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
-        let context = session.receivedApplicationContext
+        let contextData = session.receivedApplicationContext[WatchBridgeMessage.contextKey] as? Data
         let reachable = session.isReachable
         Task { @MainActor [weak self] in
             self?.isReachable = reachable
-            if let data = context[WatchBridgeMessage.contextKey] as? Data {
+            if let data = contextData {
                 let decoder = JSONDecoder()
                 decoder.dateDecodingStrategy = .iso8601
                 if let decoded = try? decoder.decode(WatchSyncPayload.self, from: data) {
