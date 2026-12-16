@@ -44,3 +44,8 @@
 | `SIGNING_CERTIFICATE_ID` | 复用的现有 Apple Distribution 证书 ID（`WUS3HDT696`） |
 | `SIGNING_STORE_URL` | 私有签名仓库 SSH 地址（`git@github.com:Rookiei1/nofap-signing.git`） |
 | `SIGNING_DEPLOY_KEY` | 私有签名仓库只读 SSH Deploy Key 私钥 |
+
+## 已验证运行记录（2026-12-17）
+
+- **双端编译、单元测试与模拟器截图 (`Test`)**：`https://github.com/Rookiei1/clearpulse/actions/runs/49918866543`（提交 `7bfd23e`，`macos-26` / Xcode 26.6，iOS 26.5 SDK & watchOS 26.5 SDK：`ClearPulseWatch` 0 错误编译通过、`ClearPulseTests` 7 项单元测试 0 失败、生成 5 张高清模拟器页面截图并通过视觉验收）
+- **TestFlight 签名上传 (`TestFlight`)**：待配置仓库 7 项 Secrets 及 App Store Connect 应用记录后执行 `diagnose` → `bootstrap` → `release`。
