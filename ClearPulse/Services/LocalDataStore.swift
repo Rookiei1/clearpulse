@@ -6,6 +6,25 @@ struct PersistedLocalState: Codable {
     var checkIns: [WatchCheckIn] = []
     var waterByDayKey: [String: Int] = [:]
     var demoModeEnabled: Bool = false
+    var watchGuardEnabled: Bool = true
+    var disconnectPins: [WatchDisconnectPin] = []
+    var petState: WatchPetState = WatchPetState()
+    var silentAlarms: [SilentWatchAlarm] = []
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        goals = try c.decodeIfPresent(UserGoals.self, forKey: .goals) ?? UserGoals()
+        guidedSessions = try c.decodeIfPresent([GuidedWorkoutSession].self, forKey: .guidedSessions) ?? []
+        checkIns = try c.decodeIfPresent([WatchCheckIn].self, forKey: .checkIns) ?? []
+        waterByDayKey = try c.decodeIfPresent([String: Int].self, forKey: .waterByDayKey) ?? [:]
+        demoModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .demoModeEnabled) ?? false
+        watchGuardEnabled = try c.decodeIfPresent(Bool.self, forKey: .watchGuardEnabled) ?? true
+        disconnectPins = try c.decodeIfPresent([WatchDisconnectPin].self, forKey: .disconnectPins) ?? []
+        petState = try c.decodeIfPresent(WatchPetState.self, forKey: .petState) ?? WatchPetState()
+        silentAlarms = try c.decodeIfPresent([SilentWatchAlarm].self, forKey: .silentAlarms) ?? []
+    }
 }
 
 final class LocalDataStore {

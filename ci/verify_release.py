@@ -67,8 +67,18 @@ def verify_single_target(app, bundle_id, team_id, version, build_number, expecte
             require(isinstance(val, str) and bool(val.strip()), f"{label} ({bundle_id}): missing {purpose_key}")
 
     if bundle_id == IOS_BUNDLE_ID:
-        loc_val = info.get("NSLocationWhenInUseUsageDescription")
-        require(isinstance(loc_val, str) and bool(loc_val.strip()), f"{label} ({bundle_id}): missing NSLocationWhenInUseUsageDescription")
+        for key in (
+            "NSLocationWhenInUseUsageDescription",
+            "NSLocationAlwaysAndWhenInUseUsageDescription",
+            "NSBluetoothAlwaysUsageDescription",
+        ):
+            val = info.get(key)
+            require(isinstance(val, str) and bool(val.strip()), f"{label} ({bundle_id}): missing {key}")
+
+    require(
+        (app / "silent_haptic.wav").is_file(),
+        f"{label} ({bundle_id}): bundled silent_haptic.wav audio resource is missing",
+    )
 
     command("/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app))
 

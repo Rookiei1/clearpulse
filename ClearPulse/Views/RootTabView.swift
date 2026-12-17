@@ -23,6 +23,16 @@ struct RootTabView: View {
                 }
                 .tag(RootTab.navigation)
 
+            WatchHubView(
+                guardManager: store.watchGuardManager,
+                alarmManager: store.silentAlarmManager,
+                bridge: store.watchBridge
+            )
+            .tabItem {
+                Label("手表", systemImage: "applewatch")
+            }
+            .tag(RootTab.watch)
+
             AnalyticsView()
                 .tabItem {
                     Label("分析", systemImage: "chart.xyaxis.line")

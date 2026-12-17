@@ -2,6 +2,7 @@ import SwiftUI
 
 struct WatchRootView: View {
     @ObservedObject var sessionManager: WatchSessionManager
+    @ObservedObject var alarmScheduler: WatchAlarmScheduler
     @State private var activeMode: ExerciseMode?
     @State private var autoStartActiveMode: Bool = false
     @State private var selectedPage: Int = 0
@@ -16,7 +17,9 @@ struct WatchRootView: View {
                 todaySummaryPage.tag(0)
                 quickExercisePage.tag(1)
                 WatchNavigationView(sessionManager: sessionManager).tag(2)
-                sleepAndInteractPage.tag(3)
+                WatchPetView(sessionManager: sessionManager).tag(3)
+                WatchAlarmView(scheduler: alarmScheduler).tag(4)
+                sleepAndInteractPage.tag(5)
             }
             .tabViewStyle(.verticalPage)
             .overlay(alignment: .top) {
@@ -48,6 +51,15 @@ struct WatchRootView: View {
                 if isActive == true {
                     selectedPage = 2
                 }
+            }
+            .onChange(of: sessionManager.petSummonNonce) { _, _ in
+                selectedPage = 3
+            }
+            .fullScreenCover(item: Binding(
+                get: { alarmScheduler.activeRingingAlarm },
+                set: { if $0 == nil { alarmScheduler.stopForegroundRinging(snoozeMinutes: nil) } }
+            )) { alarm in
+                WatchAlarmRingingView(alarm: alarm, scheduler: alarmScheduler)
             }
         }
     }

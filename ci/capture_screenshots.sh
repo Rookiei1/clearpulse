@@ -66,5 +66,8 @@ capture_screen "03-records-sleep.png" -ClearPulseTab records -ClearPulseRecordsS
 capture_screen "04-navigation.png" -ClearPulseTab navigation -ClearPulseDemoNav
 capture_screen "05-analytics.png" -ClearPulseTab analytics
 capture_screen "06-guided-active.png" -ClearPulseTab today -ClearPulseOpenGuided -ClearPulseGuidedActive
+capture_screen "07-watch-locator.png" -ClearPulseTab watch -ClearPulseWatchSegment locator
+capture_screen "08-watch-pet.png" -ClearPulseTab watch -ClearPulseWatchSegment pet
+capture_screen "09-watch-alarm.png" -ClearPulseTab watch -ClearPulseWatchSegment alarm
 
 find "$OUT" -name '*.png' -print

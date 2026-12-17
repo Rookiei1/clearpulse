@@ -260,4 +260,85 @@ final class ClearPulseTests: XCTestCase {
         XCTAssertEqual(restored.direction, .right)
         XCTAssertEqual(restored.routePoints.count, 2)
     }
+
+    func testPrecisionPreDisconnectFixSelection() {
+        let dropTime = Date()
+        let samples = [
+            PrecisionFixSample(timestamp: dropTime.addingTimeInterval(-25), latitude: 31.20, longitude: 121.40, horizontalAccuracy: 5.0),
+            PrecisionFixSample(timestamp: dropTime.addingTimeInterval(-3.0), latitude: 31.2361, longitude: 121.4790, horizontalAccuracy: 18.0),
+            PrecisionFixSample(timestamp: dropTime.addingTimeInterval(-0.9), latitude: 31.2368, longitude: 121.4795, horizontalAccuracy: 3.6, altitude: 16.0, floorLevel: 3),
+            PrecisionFixSample(timestamp: dropTime.addingTimeInterval(-0.2), latitude: 31.2370, longitude: 121.4799, horizontalAccuracy: 22.0)
+        ]
+
+        let best = PrecisionFixSample.selectBestPreDisconnect(from: samples, disconnectTime: dropTime)
+        XCTAssertNotNil(best)
+        XCTAssertEqual(best?.horizontalAccuracy ?? 99, 3.6, accuracy: 0.01)
+        XCTAssertEqual(best?.floorLevel, 3)
+
+        let pin = WatchDisconnectPin(
+            disconnectedAt: dropTime,
+            locationCapturedAt: best!.timestamp,
+            latitude: best!.latitude,
+            longitude: best!.longitude,
+            horizontalAccuracyMeters: best!.horizontalAccuracy,
+            floorLevel: best!.floorLevel
+        )
+        XCTAssertTrue(pin.precisionBadge.contains("极精准"))
+        XCTAssertEqual(pin.floorLabel, "3 楼")
+        XCTAssertTrue(pin.captureTimingLabel.contains("断连前"))
+    }
+
+    func testWatchPetProgressionAndBridgeRoundTrip() {
+        let now = Date()
+        var pet = WatchPetState(species: .orangeCat, name: "橘子", hunger: 55, happiness: 60, energy: 70, level: 1, xp: 85, lastUpdatedAt: now)
+        pet = pet.applying(.eat, at: now)
+        XCTAssertEqual(pet.level, 2) // 85 + 18 = 103 -> lv 2, xp 3
+        XCTAssertEqual(pet.xp, 3)
+        XCTAssertEqual(pet.hunger, 81, accuracy: 0.1)
+
+        pet = pet.applying(.sleep, at: now.addingTimeInterval(60))
+        XCTAssertTrue(pet.isSleeping)
+
+        let cmd = WatchPetCommand(state: pet, action: .summon, summonToWatch: true, foodLabel: "小鱼干")
+        let encoded = WatchBridgeMessage.petCommand(cmd).encodedDictionary()
+        XCTAssertNotNil(encoded)
+        if let decoded = encoded.flatMap(WatchBridgeMessage.decode(from:)),
+           case .petCommand(let restored) = decoded {
+            XCTAssertTrue(restored.summonToWatch)
+            XCTAssertEqual(restored.state.name, "橘子")
+            XCTAssertEqual(restored.state.level, 2)
+        } else {
+            XCTFail("WatchPetCommand round-trip failed")
+        }
+    }
+
+    func testSilentWatchAlarmNextFireDateAndAckRoundTrip() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        // Saturday 2026-12-19 10:00 -> next weekday alarm at 07:30 must jump to Monday 2026-12-21 07:30
+        let saturdayMorning = cal.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 10, minute: 0))!
+        let weekdayAlarm = SilentWatchAlarm(hour: 7, minute: 30, label: "工作日纯震动", isEnabled: true, repeatRule: .weekdays, intensity: .strong)
+        let nextFire = weekdayAlarm.nextFireDate(after: saturdayMorning, calendar: cal)
+        XCTAssertNotNil(nextFire)
+        let comps = cal.dateComponents([.year, .month, .day, .hour, .minute, .weekday], from: nextFire!)
+        XCTAssertEqual(comps.day, 21)
+        XCTAssertEqual(comps.weekday, 2) // Monday
+        XCTAssertEqual(comps.hour, 7)
+        XCTAssertEqual(comps.minute, 30)
+
+        let syncMsg = WatchBridgeMessage.alarmSync([weekdayAlarm])
+        guard let dict = syncMsg.encodedDictionary(),
+              let decoded = WatchBridgeMessage.decode(from: dict),
+              case .alarmSync(let restored) = decoded else {
+            XCTFail("Alarm sync round-trip failed")
+            return
+        }
+        XCTAssertEqual(restored.count, 1)
+        XCTAssertEqual(restored.first?.intensity, .strong)
+    }
+
+    func testSilentHapticAudioResourceIsBundled() {
+        let url = Bundle.main.url(forResource: "silent_haptic", withExtension: "wav")
+        XCTAssertNotNil(url, "silent_haptic.wav must be bundled in ClearPulse.app root for zero-sound vibration notifications")
+    }
 }

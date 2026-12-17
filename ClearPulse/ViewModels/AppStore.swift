@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 import HealthKit
 import SwiftUI
@@ -6,6 +7,7 @@ enum RootTab: String, CaseIterable {
     case today
     case records
     case navigation
+    case watch
     case analytics
 }
 
@@ -14,10 +16,17 @@ enum RecordsSegment: String, CaseIterable {
     case sleep = "睡眠"
 }
 
+enum WatchHubSegment: String, CaseIterable {
+    case locator = "防丢定位"
+    case pet = "手表宠物"
+    case alarm = "震动闹钟"
+}
+
 @MainActor
 final class AppStore: ObservableObject {
     @Published var selectedTab: RootTab = .today
     @Published var recordsSegment: RecordsSegment = .workouts
+    @Published var watchHubSegment: WatchHubSegment = .locator
     @Published var analyticsRangeDays: Int = 7
 
     @Published var goals: UserGoals
@@ -37,6 +46,12 @@ final class AppStore: ObservableObject {
     // Live workout mirrored from Watch or started on iPhone
     @Published var liveWorkout: LiveWorkoutState?
 
+    // Interactive Watch Pet state & live phone preview animation
+    @Published var petState: WatchPetState
+    @Published var activePetAnimation: WatchPetAction = .idle
+    @Published var petAnimationProgress: Double = 0
+    @Published var petStatusFeedback: String?
+
     // Sheet routing (also supports deterministic screenshot launch arguments)
     @Published var showingSettings: Bool = false
     @Published var showingWatchSheet: Bool = false
@@ -48,9 +63,12 @@ final class AppStore: ObservableObject {
 
     let watchBridge: PhoneWatchBridge
     let navigationManager: NavigationManager
+    let watchGuardManager: WatchGuardManager
+    let silentAlarmManager: SilentAlarmManager
     private let healthKit = HealthKitManager()
     private let localStore: LocalDataStore
     private var localState: PersistedLocalState
+    private var petAnimTask: Task<Void, Never>?
 
     init(
         inMemory: Bool = false,
@@ -66,11 +84,21 @@ final class AppStore: ObservableObject {
         self.guidedSessions = loaded.guidedSessions.sorted { $0.startDate > $1.startDate }
         self.checkIns = loaded.checkIns.sorted { $0.timestamp > $1.timestamp }
         self.waterCupsToday = loaded.waterByDayKey[DateKeyFormatter.dayKey(for: Date())] ?? 0
+        self.petState = loaded.petState.decayed(to: Date())
         self.watchBridge = PhoneWatchBridge()
         self.navigationManager = NavigationManager()
+        self.watchGuardManager = WatchGuardManager()
+        self.silentAlarmManager = SilentAlarmManager()
 
         watchBridge.onIncomingMessage = { [weak self] message in
             self?.handleWatchMessage(message)
+        }
+        watchBridge.onReachabilityChanged = { [weak self] paired, installed, reachable in
+            self?.watchGuardManager.handleWatchReachabilityChanged(
+                isPaired: paired,
+                isInstalled: installed,
+                isReachable: reachable
+            )
         }
         navigationManager.onSyncToWatch = { [weak self] payload in
             self?.watchBridge.send(.navigationUpdate(payload))
@@ -78,11 +106,33 @@ final class AppStore: ObservableObject {
         navigationManager.onNavigationEnded = { [weak self] in
             self?.watchBridge.send(.navigationEnded)
         }
+        watchGuardManager.onPinsChanged = { [weak self] pins, enabled in
+            guard let self else { return }
+            self.localState.disconnectPins = pins
+            self.localState.watchGuardEnabled = enabled
+            self.persistLocalState()
+        }
+        silentAlarmManager.onAlarmsChanged = { [weak self] alarms in
+            guard let self else { return }
+            self.localState.silentAlarms = alarms
+            self.persistLocalState()
+        }
+        silentAlarmManager.onPushAlarmsToWatch = { [weak self] alarms in
+            self?.watchBridge.pushAlarms(alarms)
+        }
+        silentAlarmManager.onTestWatchVibration = { [weak self] in
+            self?.watchBridge.send(.testWatchVibration)
+        }
+
+        watchGuardManager.restore(pins: loaded.disconnectPins, enabled: loaded.watchGuardEnabled)
+        silentAlarmManager.restore(alarms: loaded.silentAlarms)
 
         applyLaunchArguments(launchArguments)
 
         if demoModeEnabled {
             loadDemoDataset()
+            watchGuardManager.loadDemoPinIfEmpty()
+            silentAlarmManager.loadDemoAlarmsIfEmpty()
         } else {
             Task {
                 await checkInitialHealthStatusAndRefresh()
@@ -217,6 +267,8 @@ final class AppStore: ObservableObject {
         persistLocalState()
         if enabled {
             loadDemoDataset()
+            watchGuardManager.loadDemoPinIfEmpty()
+            silentAlarmManager.loadDemoAlarmsIfEmpty()
             syncSummaryToWatch()
         } else {
             activities = []
@@ -312,6 +364,78 @@ final class AppStore: ObservableObject {
         watchBridge.send(.startWorkoutRemote(mode))
     }
 
+    // MARK: - Watch Pet Actions & Summon
+
+    func selectPetSpecies(_ species: WatchPetSpecies) {
+        var updated = petState.decayed(to: Date())
+        updated.species = species
+        updated.name = species.defaultName
+        updated.lastUpdatedAt = Date()
+        petState = updated
+        localState.petState = updated
+        persistLocalState()
+        playPhonePetAnimation(.summon)
+        watchBridge.pushPetCommand(WatchPetCommand(state: updated, action: .summon, summonToWatch: true))
+        petStatusFeedback = "已切换为\(species.displayName)「\(updated.name)」并同步至手表"
+    }
+
+    func summonPetToWatch() {
+        let updated = petState.applying(.summon, at: Date())
+        petState = updated
+        localState.petState = updated
+        persistLocalState()
+        playPhonePetAnimation(.summon)
+        watchBridge.pushPetCommand(WatchPetCommand(state: updated, action: .summon, summonToWatch: true))
+        petStatusFeedback = watchBridge.isReachable
+            ? "已在 Apple Watch 调出「\(updated.name)」！"
+            : "已发送召唤指令，抬腕打开手表「清律」立刻现身！"
+    }
+
+    func interactWithPet(_ action: WatchPetAction) {
+        let updated = petState.applying(action, at: Date())
+        petState = updated
+        localState.petState = updated
+        persistLocalState()
+        playPhonePetAnimation(action)
+        let food = action == .eat ? updated.species.favoriteFoodLabel : nil
+        watchBridge.pushPetCommand(WatchPetCommand(state: updated, action: action, summonToWatch: true, foodLabel: food))
+        petStatusFeedback = "\(updated.name)：\(action.statusCaption)"
+    }
+
+    private func playPhonePetAnimation(_ action: WatchPetAction) {
+        petAnimTask?.cancel()
+        activePetAnimation = action
+        petAnimationProgress = 0
+        if action == .sleep {
+            return
+        }
+        petAnimTask = Task { [weak self] in
+            for step in 1...18 {
+                try? await Task.sleep(nanoseconds: 180_000_000)
+                if Task.isCancelled { return }
+                self?.petAnimationProgress = Double(step) / 18.0
+            }
+            if !Task.isCancelled {
+                self?.activePetAnimation = (self?.petState.isSleeping == true) ? .sleep : .idle
+                self?.petAnimationProgress = 0
+            }
+        }
+    }
+
+    // MARK: - Find Watch -> Jump into Navigation Tab
+
+    func navigateToWatchPin(_ pin: WatchDisconnectPin) {
+        selectedTab = .navigation
+        let place = PlaceSearchItem(
+            name: "Apple Watch 断连位置",
+            subtitle: "\(pin.addressTitle)（\(pin.precisionBadge)）",
+            coordinate: CLLocationCoordinate2D(latitude: pin.latitude, longitude: pin.longitude)
+        )
+        Task {
+            await navigationManager.selectDestinationAndPlan(place)
+        }
+    }
+
     // MARK: - Bidirectional Watch Sync
 
     func syncSummaryToWatch(nudge: String? = nil) {
@@ -392,7 +516,17 @@ final class AppStore: ObservableObject {
             openGuidedWorkout(mode: mode, autoStart: true)
         case .navigationEnded:
             navigationManager.stopNavigation(notifyWatch: false)
-        case .navigationUpdate, .syncSummary, .phoneNudge:
+        case .petStateSync(let incomingPet):
+            petState = incomingPet
+            localState.petState = incomingPet
+            persistLocalState()
+            playPhonePetAnimation(incomingPet.lastAction)
+            petStatusFeedback = "手表端互动同步：\(incomingPet.name) \(incomingPet.lastAction.statusCaption)"
+        case .alarmSyncAck(let ack):
+            silentAlarmManager.handleWatchAck(ack)
+        case .watchHeartbeat:
+            watchGuardManager.recordWatchHeartbeat()
+        case .navigationUpdate, .syncSummary, .phoneNudge, .petCommand, .alarmSync, .testWatchVibration:
             break
         }
     }
@@ -400,6 +534,7 @@ final class AppStore: ObservableObject {
     private func persistLocalState() {
         localState.goals = goals
         localState.demoModeEnabled = demoModeEnabled
+        localState.petState = petState
         localStore.save(localState)
     }
 
@@ -414,6 +549,13 @@ final class AppStore: ObservableObject {
                 recordsSegment = .sleep
             } else {
                 recordsSegment = .workouts
+            }
+        }
+        if let wSegIdx = args.firstIndex(of: "-ClearPulseWatchSegment"), wSegIdx + 1 < args.count {
+            switch args[wSegIdx + 1] {
+            case "pet": watchHubSegment = .pet
+            case "alarm": watchHubSegment = .alarm
+            default: watchHubSegment = .locator
             }
         }
         if args.contains("-ClearPulseOpenGuided") {

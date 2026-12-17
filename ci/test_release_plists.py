@@ -32,6 +32,8 @@ class DualTargetReleaseVerifierTests(unittest.TestCase):
             "NSHealthShareUsageDescription": "Reads Apple Health data locally.",
             "NSHealthUpdateUsageDescription": "Read-only; does not write HealthKit records.",
             "NSLocationWhenInUseUsageDescription": "Uses location for route navigation synced to Apple Watch.",
+            "NSLocationAlwaysAndWhenInUseUsageDescription": "Captures precision Watch disconnect location in background.",
+            "NSBluetoothAlwaysUsageDescription": "Monitors Apple Watch Bluetooth link for disconnect pin capture.",
         }
         watch_info = {
             "CFBundleIdentifier": verify_release.WATCH_BUNDLE_ID,
@@ -48,10 +50,12 @@ class DualTargetReleaseVerifierTests(unittest.TestCase):
         }
         (self.ios_app / "Info.plist").write_bytes(plistlib.dumps(ios_info))
         (self.ios_app / "ClearPulse").write_bytes(b"ios-bin")
+        (self.ios_app / "silent_haptic.wav").write_bytes(b"RIFF-silent")
         (self.ios_app / "embedded.mobileprovision").write_bytes(b"ios-profile")
 
         (self.watch_app / "Info.plist").write_bytes(plistlib.dumps(watch_info))
         (self.watch_app / "ClearPulseWatch").write_bytes(b"watch-bin")
+        (self.watch_app / "silent_haptic.wav").write_bytes(b"RIFF-silent")
         (self.watch_app / "embedded.mobileprovision").write_bytes(b"watch-profile")
 
         self.cert_bytes = b"offline-cert-fixture"

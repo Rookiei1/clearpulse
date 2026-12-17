@@ -1220,11 +1220,19 @@ public enum WatchBridgeMessage: Codable, Hashable, Sendable {
     case completedGuidedWorkout(GuidedWorkoutSession)
     case navigationUpdate(WatchNavigationPayload)
     case navigationEnded
+    case petCommand(WatchPetCommand)
+    case petStateSync(WatchPetState)
+    case alarmSync([SilentWatchAlarm])
+    case alarmSyncAck(WatchAlarmSyncAck)
+    case testWatchVibration
+    case watchHeartbeat(Date)
     case phoneNudge(String)
     case ping(Date)
 
     public static let payloadKey = "clearpulse_message_v1"
     public static let contextKey = "clearpulse_context_v1"
+    public static let petContextKey = "clearpulse_pet_v1"
+    public static let alarmsContextKey = "clearpulse_alarms_v1"
 
     public func encodedDictionary() -> [String: Any]? {
         let encoder = JSONEncoder()

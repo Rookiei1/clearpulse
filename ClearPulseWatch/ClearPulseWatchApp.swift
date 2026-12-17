@@ -6,7 +6,10 @@ struct ClearPulseWatchApp: App {
 
     var body: some Scene {
         WindowGroup {
-            WatchRootView(sessionManager: sessionManager)
+            WatchRootView(
+                sessionManager: sessionManager,
+                alarmScheduler: sessionManager.alarmScheduler
+            )
         }
     }
 }
