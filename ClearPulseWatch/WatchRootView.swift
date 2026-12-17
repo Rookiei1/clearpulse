@@ -17,9 +17,8 @@ struct WatchRootView: View {
                 todaySummaryPage.tag(0)
                 quickExercisePage.tag(1)
                 WatchNavigationView(sessionManager: sessionManager).tag(2)
-                WatchPetView(sessionManager: sessionManager).tag(3)
-                WatchAlarmView(scheduler: alarmScheduler).tag(4)
-                sleepAndInteractPage.tag(5)
+                WatchAlarmView(scheduler: alarmScheduler).tag(3)
+                sleepAndInteractPage.tag(4)
             }
             .tabViewStyle(.verticalPage)
             .overlay(alignment: .top) {
@@ -51,9 +50,6 @@ struct WatchRootView: View {
                 if isActive == true {
                     selectedPage = 2
                 }
-            }
-            .onChange(of: sessionManager.petSummonNonce) { _, _ in
-                selectedPage = 3
             }
             .fullScreenCover(item: Binding(
                 get: { alarmScheduler.activeRingingAlarm },

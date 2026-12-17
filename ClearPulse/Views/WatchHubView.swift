@@ -20,8 +20,6 @@ struct WatchHubView: View {
                         switch store.watchHubSegment {
                         case .locator:
                             WatchGuardSection(guardManager: guardManager, bridge: bridge)
-                        case .pet:
-                            PhonePetSection(bridge: bridge)
                         case .alarm:
                             PhoneAlarmSection(alarmManager: alarmManager, bridge: bridge)
                         }
@@ -42,7 +40,7 @@ struct WatchHubView: View {
                 Text("手表")
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                     .foregroundStyle(ClearTheme.inkPrimary)
-                Text("断连防丢 · 互动小宠 · 纯震动闹钟")
+                Text("断连防丢 · 纯震动闹钟")
                     .font(.system(size: 13))
                     .foregroundStyle(ClearTheme.inkSecondary)
             }
@@ -372,206 +370,7 @@ private struct WatchGuardSection: View {
     }
 }
 
-// MARK: - 2. Interactive Apple Watch Pet Section
-
-private struct PhonePetSection: View {
-    @EnvironmentObject private var store: AppStore
-    @ObservedObject var bridge: PhoneWatchBridge
-
-    var body: some View {
-        let pet = store.petState
-        VStack(spacing: 14) {
-            // Stage card
-            ClearCard(padding: 18) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 8) {
-                            Text(pet.name)
-                                .font(.system(size: 20, weight: .bold, design: .rounded))
-                                .foregroundStyle(ClearTheme.inkPrimary)
-                            Text("Lv.\(pet.level)")
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .foregroundStyle(ClearTheme.activity)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(ClearTheme.activity.opacity(0.12), in: Capsule())
-                        }
-                        Text("\(pet.species.displayName) · \(pet.moodLabel) · 经验 \(pet.xp)/100")
-                            .font(.system(size: 12))
-                            .foregroundStyle(ClearTheme.inkSecondary)
-                    }
-                    Spacer()
-                    // Species switcher pills
-                    HStack(spacing: 6) {
-                        ForEach(WatchPetSpecies.allCases) { sp in
-                            let selected = pet.species == sp
-                            Button {
-                                store.selectPetSpecies(sp)
-                            } label: {
-                                Text(sp.defaultName)
-                                    .font(.system(size: 12, weight: selected ? .bold : .medium))
-                                    .foregroundStyle(selected ? .white : ClearTheme.inkSecondary)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
-                                    .background(selected ? ClearTheme.activity : ClearTheme.subtleSurface, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-
-                // Live animated pet stage (tap to pet!)
-                ZStack {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: pet.isSleeping
-                                    ? [ClearTheme.sleep.opacity(0.14), ClearTheme.subtleSurface]
-                                    : [ClearTheme.activity.opacity(0.10), ClearTheme.amber.opacity(0.08)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(height: 190)
-
-                    VStack(spacing: 4) {
-                        PetCharacterView(
-                            pet: pet,
-                            activeAnimation: store.activePetAnimation,
-                            animationProgress: store.petAnimationProgress,
-                            compactForWatch: false
-                        )
-                        Text(store.petStatusFeedback ?? pet.lastAction.statusCaption)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(ClearTheme.inkSecondary)
-                    }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    store.interactWithPet(.pet)
-                }
-                .padding(.vertical, 14)
-
-                // Clean 3-stat strip
-                HStack(spacing: 12) {
-                    petStatBar(title: "饱食度", value: pet.hunger, tint: ClearTheme.amber)
-                    petStatBar(title: "开心值", value: pet.happiness, tint: ClearTheme.heart)
-                    petStatBar(title: "活力值", value: pet.energy, tint: ClearTheme.activity)
-                }
-
-                // Primary Hero Summon-to-Watch CTA
-                Button {
-                    store.summonPetToWatch()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "applewatch.and.arrow.forward")
-                            .font(.system(size: 15, weight: .bold))
-                        Text("在 Apple Watch 调出宠物")
-                            .font(.system(size: 15, weight: .bold))
-                    }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(ClearTheme.activity, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                }
-                .buttonStyle(.plain)
-                .padding(.top, 14)
-            }
-
-            // 4 Interactive Care Buttons (animate BOTH iPhone & Apple Watch simultaneously)
-            ClearCard {
-                SectionHeaderLabel(title: "双端实时喂养与互动", trailing: "手表同步播放动画")
-                    .padding(.bottom, 12)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    petActionTile(
-                        title: "喂\(pet.species.favoriteFoodLabel)",
-                        subtitle: "咀嚼 · +26饱食",
-                        icon: pet.species.foodSymbol,
-                        tint: ClearTheme.amber
-                    ) {
-                        store.interactWithPet(.eat)
-                    }
-
-                    petActionTile(
-                        title: "摸摸头",
-                        subtitle: "爱心 · +18开心",
-                        icon: "heart.fill",
-                        tint: ClearTheme.heart
-                    ) {
-                        store.interactWithPet(.pet)
-                    }
-
-                    petActionTile(
-                        title: "丢球玩耍",
-                        subtitle: "追球 · +24开心",
-                        icon: "tennisball.fill",
-                        tint: ClearTheme.activity
-                    ) {
-                        store.interactWithPet(.play)
-                    }
-
-                    petActionTile(
-                        title: pet.isSleeping ? "唤醒小宠" : "哄它睡觉",
-                        subtitle: pet.isSleeping ? "起床精神满满" : "月光 · 恢复活力",
-                        icon: pet.isSleeping ? "sun.max.fill" : "moon.zzz.fill",
-                        tint: ClearTheme.sleep
-                    ) {
-                        store.interactWithPet(pet.isSleeping ? .wake : .sleep)
-                    }
-                }
-            }
-        }
-    }
-
-    private func petStatBar(title: String, value: Double, tint: Color) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(ClearTheme.inkSecondary)
-                Spacer()
-                Text("\(Int(value.rounded()))")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(ClearTheme.inkPrimary)
-                    .monospacedDigit()
-            }
-            ClearProgressBar(progress: value / 100.0, tint: tint, height: 6)
-        }
-    }
-
-    private func petActionTile(
-        title: String,
-        subtitle: String,
-        icon: String,
-        tint: Color,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 36, height: 36)
-                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(ClearTheme.inkPrimary)
-                    Text(subtitle)
-                        .font(.system(size: 11))
-                        .foregroundStyle(ClearTheme.inkSecondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(11)
-            .background(ClearTheme.subtleSurface.opacity(0.75), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
-// MARK: - 3. One-Tap Silent Vibration-Only Watch Alarm Section
+// MARK: - 2. One-Tap Silent Vibration-Only Watch Alarm Section
 
 private struct PhoneAlarmSection: View {
     @ObservedObject var alarmManager: SilentAlarmManager

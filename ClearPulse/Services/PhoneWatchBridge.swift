@@ -40,7 +40,7 @@ final class PhoneWatchBridge: NSObject, ObservableObject {
         encoder.dateEncodingStrategy = .iso8601
         guard let data = try? encoder.encode(payload) else { return }
 
-        // Persist merged state via applicationContext so Watch always gets summary + pet + alarms even when offline.
+        // Persist merged state via applicationContext so Watch always gets summary + alarms even when offline.
         cachedContextDict[WatchBridgeMessage.contextKey] = data
         try? session.updateApplicationContext(cachedContextDict)
 
@@ -50,20 +50,6 @@ final class PhoneWatchBridge: NSObject, ObservableObject {
         }
         lastSyncedAt = Date()
         lastStatusNote = session.isReachable ? "已实时推送至 Apple Watch" : "已写入手表待同步队列"
-    }
-
-    func pushPetCommand(_ command: WatchPetCommand) {
-        guard WCSession.isSupported() else { return }
-        let session = WCSession.default
-        guard session.activationState == .activated else { return }
-
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(command) {
-            cachedContextDict[WatchBridgeMessage.petContextKey] = data
-            try? session.updateApplicationContext(cachedContextDict)
-        }
-        send(.petCommand(command))
     }
 
     func pushAlarms(_ alarms: [SilentWatchAlarm]) {

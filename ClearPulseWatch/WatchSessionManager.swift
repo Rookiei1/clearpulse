@@ -12,24 +12,15 @@ final class WatchSessionManager: NSObject, ObservableObject {
     @Published var pendingRemoteWorkoutMode: ExerciseMode?
     @Published var bannerMessage: String?
 
-    // Interactive Watch Pet state & summon trigger
-    @Published var petState: WatchPetState = WatchPetState()
-    @Published var activePetAnimation: WatchPetAction = .idle
-    @Published var petAnimationProgress: Double = 0
-    @Published var petSummonNonce: Int = 0
-
     // Silent Vibration-Only Watch Alarms
     let alarmScheduler = WatchAlarmScheduler()
 
     private let cacheKey = "clearpulse_watch_payload_v1"
-    private let petCacheKey = "clearpulse_watch_pet_v1"
     private var lastNavStepIndex: Int = -1
-    private var petAnimResetTask: Task<Void, Never>?
 
     override init() {
         super.init()
         loadCachedPayload()
-        loadCachedPet()
         alarmScheduler.onSyncAck = { [weak self] ack in
             self?.send(.alarmSyncAck(ack))
         }
@@ -111,58 +102,8 @@ final class WatchSessionManager: NSObject, ObservableObject {
         showTransientBanner("已同步手机结束导航")
     }
 
-    // MARK: - Interactive Watch Pet Actions
-
-    func performWatchPetAction(_ action: WatchPetAction) {
-        let updated = petState.applying(action, at: Date())
-        petState = updated
-        saveCachedPet(updated)
-        playPetAnimation(action)
-        switch action {
-        case .eat: WKInterfaceDevice.current().play(.success)
-        case .play, .summon: WKInterfaceDevice.current().play(.notification)
-        case .pet, .sleep, .wake, .idle: WKInterfaceDevice.current().play(.click)
-        }
-        send(.petStateSync(updated))
-        showTransientBanner(action.statusCaption)
-    }
-
     func sendHeartbeatToPhone() {
         send(.watchHeartbeat(Date()))
-    }
-
-    private func applyPetCommand(_ cmd: WatchPetCommand) {
-        petState = cmd.state
-        saveCachedPet(cmd.state)
-        playPetAnimation(cmd.action)
-        if cmd.summonToWatch {
-            petSummonNonce += 1
-            WKInterfaceDevice.current().play(.notification)
-            showTransientBanner("\(cmd.state.name)：\(cmd.action.statusCaption)")
-        } else if cmd.action != .idle {
-            WKInterfaceDevice.current().play(cmd.action == .eat ? .success : .click)
-            showTransientBanner(cmd.action.statusCaption)
-        }
-    }
-
-    private func playPetAnimation(_ action: WatchPetAction) {
-        petAnimResetTask?.cancel()
-        activePetAnimation = action
-        petAnimationProgress = 0
-        if action == .sleep {
-            return
-        }
-        petAnimResetTask = Task { [weak self] in
-            for step in 1...18 {
-                try? await Task.sleep(nanoseconds: 180_000_000)
-                if Task.isCancelled { return }
-                self?.petAnimationProgress = Double(step) / 18.0
-            }
-            if !Task.isCancelled {
-                self?.activePetAnimation = (self?.petState.isSleeping == true) ? .sleep : .idle
-                self?.petAnimationProgress = 0
-            }
-        }
     }
 
     func sendCompletedWorkout(_ sessionRecord: GuidedWorkoutSession) {
@@ -256,8 +197,6 @@ final class WatchSessionManager: NSObject, ObservableObject {
             activeNavigation = nil
             lastNavStepIndex = -1
             WKInterfaceDevice.current().play(.stop)
-        case .petCommand(let cmd):
-            applyPetCommand(cmd)
         case .alarmSync(let incomingAlarms):
             alarmScheduler.applySyncedAlarms(incomingAlarms)
             WKInterfaceDevice.current().play(.click)
@@ -266,7 +205,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
         case .testWatchVibration:
             alarmScheduler.playTestVibrationBurst()
             showTransientBanner("静音试震中（不响铃）")
-        case .ping, .requestRefresh, .submitCheckIn, .logWaterDelta, .completedGuidedWorkout, .petStateSync, .alarmSyncAck, .watchHeartbeat:
+        case .ping, .requestRefresh, .submitCheckIn, .logWaterDelta, .completedGuidedWorkout, .alarmSyncAck, .watchHeartbeat:
             break
         }
     }
@@ -299,34 +238,12 @@ final class WatchSessionManager: NSObject, ObservableObject {
         }
     }
 
-    private func loadCachedPet() {
-        guard let data = UserDefaults.standard.data(forKey: petCacheKey) else { return }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        if let decoded = try? decoder.decode(WatchPetState.self, from: data) {
-            petState = decoded.decayed(to: Date())
-            activePetAnimation = petState.isSleeping ? .sleep : .idle
-        }
-    }
-
-    private func saveCachedPet(_ value: WatchPetState) {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(value) {
-            UserDefaults.standard.set(data, forKey: petCacheKey)
-        }
-    }
-
     private func applyContextDictionary(_ ctx: [String: Any]) {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         if let data = ctx[WatchBridgeMessage.contextKey] as? Data,
            let decoded = try? decoder.decode(WatchSyncPayload.self, from: data) {
             applyPayload(decoded)
-        }
-        if let petData = ctx[WatchBridgeMessage.petContextKey] as? Data,
-           let cmd = try? decoder.decode(WatchPetCommand.self, from: petData) {
-            applyPetCommand(cmd)
         }
         if let alarmData = ctx[WatchBridgeMessage.alarmsContextKey] as? Data,
            let incomingAlarms = try? decoder.decode([SilentWatchAlarm].self, from: alarmData) {
@@ -338,14 +255,12 @@ final class WatchSessionManager: NSObject, ObservableObject {
 extension WatchSessionManager: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         let summaryData = session.receivedApplicationContext[WatchBridgeMessage.contextKey] as? Data
-        let petData = session.receivedApplicationContext[WatchBridgeMessage.petContextKey] as? Data
         let alarmsData = session.receivedApplicationContext[WatchBridgeMessage.alarmsContextKey] as? Data
         let reachable = session.isReachable
         Task { @MainActor [weak self] in
             self?.isReachable = reachable
             var restored: [String: Any] = [:]
             if let summaryData { restored[WatchBridgeMessage.contextKey] = summaryData }
-            if let petData { restored[WatchBridgeMessage.petContextKey] = petData }
             if let alarmsData { restored[WatchBridgeMessage.alarmsContextKey] = alarmsData }
             self?.applyContextDictionary(restored)
             if reachable {
@@ -366,12 +281,10 @@ extension WatchSessionManager: WCSessionDelegate {
 
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         let summaryData = applicationContext[WatchBridgeMessage.contextKey] as? Data
-        let petData = applicationContext[WatchBridgeMessage.petContextKey] as? Data
         let alarmsData = applicationContext[WatchBridgeMessage.alarmsContextKey] as? Data
         Task { @MainActor [weak self] in
             var incoming: [String: Any] = [:]
             if let summaryData { incoming[WatchBridgeMessage.contextKey] = summaryData }
-            if let petData { incoming[WatchBridgeMessage.petContextKey] = petData }
             if let alarmsData { incoming[WatchBridgeMessage.alarmsContextKey] = alarmsData }
             self?.applyContextDictionary(incoming)
         }

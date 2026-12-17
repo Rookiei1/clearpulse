@@ -288,30 +288,6 @@ final class ClearPulseTests: XCTestCase {
         XCTAssertTrue(pin.captureTimingLabel.contains("断连前"))
     }
 
-    func testWatchPetProgressionAndBridgeRoundTrip() {
-        let now = Date()
-        var pet = WatchPetState(species: .orangeCat, name: "橘子", hunger: 55, happiness: 60, energy: 70, level: 1, xp: 85, lastUpdatedAt: now)
-        pet = pet.applying(.eat, at: now)
-        XCTAssertEqual(pet.level, 2) // 85 + 18 = 103 -> lv 2, xp 3
-        XCTAssertEqual(pet.xp, 3)
-        XCTAssertEqual(pet.hunger, 81, accuracy: 0.1)
-
-        pet = pet.applying(.sleep, at: now.addingTimeInterval(60))
-        XCTAssertTrue(pet.isSleeping)
-
-        let cmd = WatchPetCommand(state: pet, action: .summon, summonToWatch: true, foodLabel: "小鱼干")
-        let encoded = WatchBridgeMessage.petCommand(cmd).encodedDictionary()
-        XCTAssertNotNil(encoded)
-        if let decoded = encoded.flatMap(WatchBridgeMessage.decode(from:)),
-           case .petCommand(let restored) = decoded {
-            XCTAssertTrue(restored.summonToWatch)
-            XCTAssertEqual(restored.state.name, "橘子")
-            XCTAssertEqual(restored.state.level, 2)
-        } else {
-            XCTFail("WatchPetCommand round-trip failed")
-        }
-    }
-
     func testSilentWatchAlarmNextFireDateAndAckRoundTrip() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
