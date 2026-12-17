@@ -47,11 +47,10 @@
 
 ## 已验证运行记录（2026-12-17）
 
-- **v1.1.0 (2) 去宠清爽版正式签名、双目标校验、上传、Apple 处理完成并开放至 `q情侣` 内部测试组**：
-  - 提交 `b185f1c`：按用户要求彻底移除手机端与手表端宠物模块（`-1176` 行），「手表」中心保留「防丢定位（断连前一秒极精确定位）」与「纯震动闹钟」。
-  - 签名打包、双目标校验与 Apple 处理完成：`https://github.com/Rookiei1/daily-health/actions/runs/50087738578`（`Archive` 与导出 `ClearPulse.ipa` 通过 `verify_release.py` 双目标全检，fastlane 确认 `Successfully finished processing the build 1.1.0 - 2 for IOS`；只读复用现有证书 `WUS3HDT696`）
-  - Apple 状态核验：`https://github.com/Rookiei1/daily-health/actions/runs/50091137923`（App Store Connect API 实测确认构建 `850c7534-82ac-44ba-9783-dc851e2803a6` `1.1.0 (2)` `state=COMPLETE`、`errors=[]`、`processingState=VALID`、`usesNonExemptEncryption=False`、`internalBuildState=IN_BETA_TESTING`）
-- **历史 `1.1.0 (1)`**：双端单测与 9 张截图 `50058769492`、上传 `50063174965`、Apple 核验 `50065273416`
-- **历史首版 `1.0.0 (1)`**：`q情侣`（`6848529155`）上传 `50035653900`、Apple 核验 `50038655145`（同日首推测试版 `1.0.0 (1029)` 至旧应用 `6821903104` 运行 `50005882631`，原版留备份 tag `backup/v0.1.0-before-clearpulse`）
-- **状态说明**：此为 TestFlight 内部测试版，非 App Store 正式上架；待你在真实 iPhone 17 + Apple Watch SE 2 上完成实机断连定位与纯震动闹钟测试。
+- **v1.1.0 (3) 极简多定时纯震动闹钟版正式签名、双目标校验、上传、Apple 处理完成并开放至 `q情侣` 内部测试组**：
+  - 提交 `f007a0c`：按用户要求彻底删除防丢定位与始终定位/蓝牙权限，将第 4 栏重构为极简「闹钟」（仅留 `试震` / `+` / `+10分 +20分 +30分 +1小时` 与多定时开关列表），并修复手表熄屏时「试震」自动回退 4 秒静默触感测试通知。
+  - 签名打包与双目标校验：`https://github.com/Rookiei1/daily-health/actions/runs/50095773242`（`Archive` 与导出 `ClearPulse.ipa` 通过 `verify_release.py` 双目标全检，只读复用既有证书 `WUS3HDT696`）
+  - Apple 处理完成与内部测试核验：`https://github.com/Rookiei1/daily-health/actions/runs/50099142633`（App Store Connect API 实测确认构建 `b72d43f0-6980-4f64-b145-5ea45d51f3ff` `1.1.0 (3)` `state=COMPLETE`、`errors=[]`、`processingState=VALID`、`usesNonExemptEncryption=False`、`internalBuildState=IN_BETA_TESTING`）
+- **历史 `1.1.0 (2)` / `1.1.0 (1)` / `1.0.0 (1)`**：均已保留在 `q情侣`（`6848529155`）构建历史中（`50087738578`、`50063174965`、`50035653900`）
+- **状态说明**：此为 TestFlight 内部测试版，非 App Store 正式上架；待你在真实 iPhone 17 + Apple Watch SE 2 上实测多定时与震动提醒。
 - **下次一键发布入口**：`Rookiei1/daily-health` → `Actions → Publish ClearPulse to TestFlight (6848529155) → Run workflow`（自动拉取 `Rookiei1/clearpulse@main` 并复用现有证书与 Secrets）。
