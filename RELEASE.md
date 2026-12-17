@@ -47,10 +47,10 @@
 
 ## 已验证运行记录（2026-12-17）
 
-- **v1.1.0 (3) 极简多定时纯震动闹钟版正式签名、双目标校验、上传、Apple 处理完成并开放至 `q情侣` 内部测试组**：
-  - 提交 `f007a0c`：按用户要求彻底删除防丢定位与始终定位/蓝牙权限，将第 4 栏重构为极简「闹钟」（仅留 `试震` / `+` / `+10分 +20分 +30分 +1小时` 与多定时开关列表），并修复手表熄屏时「试震」自动回退 4 秒静默触感测试通知。
-  - 签名打包与双目标校验：`https://github.com/Rookiei1/daily-health/actions/runs/50095773242`（`Archive` 与导出 `ClearPulse.ipa` 通过 `verify_release.py` 双目标全检，只读复用既有证书 `WUS3HDT696`）
-  - Apple 处理完成与内部测试核验：`https://github.com/Rookiei1/daily-health/actions/runs/50099142633`（App Store Connect API 实测确认构建 `b72d43f0-6980-4f64-b145-5ea45d51f3ff` `1.1.0 (3)` `state=COMPLETE`、`errors=[]`、`processingState=VALID`、`usesNonExemptEncryption=False`、`internalBuildState=IN_BETA_TESTING`）
-- **历史 `1.1.0 (2)` / `1.1.0 (1)` / `1.0.0 (1)`**：均已保留在 `q情侣`（`6848529155`）构建历史中（`50087738578`、`50063174965`、`50035653900`）
-- **状态说明**：此为 TestFlight 内部测试版，非 App Store 正式上架；待你在真实 iPhone 17 + Apple Watch SE 2 上实测多定时与震动提醒。
+- **v1.1.0 (4) 手表极简实干版（实景道路导航 + 运动监测器 + 纯震动闹钟）正式签名、双目标校验、上传、Apple 处理完成并开放至 `q情侣` 内部测试组**：
+  - 提交 `480189d` / `f67b55b`：彻底精简 Apple Watch 端（移除所有今日数据/睡眠/喝水/打卡展示页），手表仅保留 **道路导航（默认首屏全屏真实 Apple 地图道路与 140 点高精度路线折线、已走/未走双色、转弯路口标记、实时路名与前方道路列表）**、**运动监测器（俯卧撑 / 深蹲 / 实时心率监测）** 与 **纯震动闹钟**；手机导航同步升级输入自动联想、实时倒数距离、偏航重算与持久上下文推送。
+  - 签名打包、双目标校验与 Apple 处理完成：`https://github.com/Rookiei1/daily-health/actions/runs/50107647700`（`Archive` 与导出 `ClearPulse.ipa` 通过 `verify_release.py` 双目标全检，只读复用既有证书 `WUS3HDT696`）
+  - Apple 状态核验：`https://github.com/Rookiei1/daily-health/actions/runs/50111045417`（App Store Connect API 实测确认构建 `88409a4c-b125-41b4-bf80-61c218c8bf52` `1.1.0 (4)` `state=COMPLETE`、`errors=[]`、`processingState=VALID`、`usesNonExemptEncryption=False`、`internalBuildState=IN_BETA_TESTING`）
+- **历史 `1.1.0 (3)` / `1.1.0 (2)` / `1.1.0 (1)` / `1.0.0 (1)`**：均保留在 `q情侣`（`6848529155`）构建历史中
+- **状态说明**：此为 TestFlight 内部测试版，非 App Store 正式上架；待你在真实 iPhone 17 + Apple Watch SE 2 上实测道路导航、运动监测器与纯震动闹钟。
 - **下次一键发布入口**：`Rookiei1/daily-health` → `Actions → Publish ClearPulse to TestFlight (6848529155) → Run workflow`（自动拉取 `Rookiei1/clearpulse@main` 并复用现有证书与 Secrets）。
