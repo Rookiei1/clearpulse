@@ -391,7 +391,7 @@ struct WatchNavigationView: View {
 
         return MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: 31.2304, longitude: 121.4737),
-            span: MKCoordinateSpan(latitudeDelta: 0.006, longitude: 0.006)
+            span: MKCoordinateSpan(latitudeDelta: 0.006, longitudeDelta: 0.006)
         )
     }
 }
