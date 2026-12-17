@@ -1137,19 +1137,45 @@ public struct NavCoord: Codable, Hashable, Sendable {
     }
 }
 
+public struct WatchNavStepSummary: Identifiable, Codable, Hashable, Sendable {
+    public let id: Int
+    public let direction: NavigationTurnDirection
+    public let instruction: String
+    public let roadName: String?
+    public let distanceMeters: Double
+
+    public init(
+        id: Int,
+        direction: NavigationTurnDirection,
+        instruction: String,
+        roadName: String? = nil,
+        distanceMeters: Double
+    ) {
+        self.id = id
+        self.direction = direction
+        self.instruction = instruction
+        self.roadName = roadName
+        self.distanceMeters = distanceMeters
+    }
+}
+
 public struct WatchNavigationPayload: Codable, Hashable, Sendable {
     public let isActive: Bool
     public let destinationName: String
     public let travelMode: NavigationTravelMode
     public let direction: NavigationTurnDirection
     public let instruction: String
+    public let currentRoadName: String?
     public let distanceToNextTurnMeters: Double
     public let remainingDistanceMeters: Double
     public let remainingSeconds: Double
     public let bearingDegrees: Double
     public let currentLocation: NavCoord?
+    public let nextTurnLocation: NavCoord?
     public let destinationLocation: NavCoord?
     public let routePoints: [NavCoord]
+    public let completedPointIndex: Int
+    public let upcomingSteps: [WatchNavStepSummary]
     public let stepIndex: Int
     public let totalSteps: Int
     public let updatedAt: Date
@@ -1160,13 +1186,17 @@ public struct WatchNavigationPayload: Codable, Hashable, Sendable {
         travelMode: NavigationTravelMode = .walking,
         direction: NavigationTurnDirection = .straight,
         instruction: String = "",
+        currentRoadName: String? = nil,
         distanceToNextTurnMeters: Double = 0,
         remainingDistanceMeters: Double = 0,
         remainingSeconds: Double = 0,
         bearingDegrees: Double = 0,
         currentLocation: NavCoord? = nil,
+        nextTurnLocation: NavCoord? = nil,
         destinationLocation: NavCoord? = nil,
         routePoints: [NavCoord] = [],
+        completedPointIndex: Int = 0,
+        upcomingSteps: [WatchNavStepSummary] = [],
         stepIndex: Int = 0,
         totalSteps: Int = 0,
         updatedAt: Date = Date()
@@ -1176,16 +1206,40 @@ public struct WatchNavigationPayload: Codable, Hashable, Sendable {
         self.travelMode = travelMode
         self.direction = direction
         self.instruction = instruction
+        self.currentRoadName = currentRoadName
         self.distanceToNextTurnMeters = distanceToNextTurnMeters
         self.remainingDistanceMeters = remainingDistanceMeters
         self.remainingSeconds = remainingSeconds
         self.bearingDegrees = bearingDegrees
         self.currentLocation = currentLocation
+        self.nextTurnLocation = nextTurnLocation
         self.destinationLocation = destinationLocation
         self.routePoints = routePoints
+        self.completedPointIndex = completedPointIndex
+        self.upcomingSteps = upcomingSteps
         self.stepIndex = stepIndex
         self.totalSteps = totalSteps
         self.updatedAt = updatedAt
+    }
+
+    public static func extractRoadName(from instruction: String) -> String? {
+        let trimmed = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let markers = ["进入", "沿", "转入", "驶入", "onto ", "on "]
+        for marker in markers {
+            if let range = trimmed.range(of: marker, options: .caseInsensitive) {
+                var tail = String(trimmed[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+                for stop in ["前行", "行驶", "直行", "步行", "骑行", "方向", "，", ",", "。", "后"] {
+                    if let stopRange = tail.range(of: stop) {
+                        tail = String(tail[..<stopRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                }
+                if tail.count >= 2 && tail.count <= 24 {
+                    return tail
+                }
+            }
+        }
+        return nil
     }
 
     public static func formatMeters(_ meters: Double) -> String {
@@ -1229,6 +1283,7 @@ public enum WatchBridgeMessage: Codable, Hashable, Sendable {
     public static let payloadKey = "clearpulse_message_v1"
     public static let contextKey = "clearpulse_context_v1"
     public static let alarmsContextKey = "clearpulse_alarms_v1"
+    public static let navContextKey = "clearpulse_nav_v1"
 
     public func encodedDictionary() -> [String: Any]? {
         let encoder = JSONEncoder()

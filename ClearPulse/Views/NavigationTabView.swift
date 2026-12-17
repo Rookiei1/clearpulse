@@ -5,6 +5,7 @@ struct NavigationTabView: View {
     @EnvironmentObject private var store: AppStore
     @ObservedObject var nav: NavigationManager
     @FocusState private var searchFocused: Bool
+    @State private var showingStepsSheet: Bool = false
 
     var body: some View {
         NavigationStack {
@@ -17,8 +18,12 @@ struct NavigationTabView: View {
                         searchAndModeHeader
                     }
 
-                    if !nav.searchResults.isEmpty && !nav.isNavigating {
-                        searchResultsList
+                    if !nav.isNavigating {
+                        if !nav.searchSuggestions.isEmpty && nav.searchResults.isEmpty {
+                            suggestionsList
+                        } else if !nav.searchResults.isEmpty {
+                            searchResultsList
+                        }
                     }
 
                     if let err = nav.statusError {
@@ -42,6 +47,11 @@ struct NavigationTabView: View {
             }
             .background(ClearTheme.canvas.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
+            .sheet(isPresented: $showingStepsSheet) {
+                routeStepsSheet
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
             .onAppear {
                 if nav.authorizationStatus == .notDetermined && !store.demoModeEnabled {
                     nav.requestLocationPermission()
@@ -50,19 +60,35 @@ struct NavigationTabView: View {
         }
     }
 
-    // MARK: - MapKit Canvas
+    // MARK: - MapKit Canvas (Two-Tone Route + Next Turn Marker + Real Road Details)
 
     private var mapCanvas: some View {
         Map(position: $nav.cameraPosition) {
             UserAnnotation()
 
-            if nav.routeCoordinates.count >= 2 {
-                MapPolyline(coordinates: nav.routeCoordinates)
+            if nav.passedCoordinates.count >= 2 {
+                MapPolyline(coordinates: nav.passedCoordinates)
+                    .stroke(Color.gray.opacity(0.45), style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
+            }
+
+            if nav.remainingCoordinates.count >= 2 {
+                MapPolyline(coordinates: nav.remainingCoordinates)
+                    .stroke(.white, style: StrokeStyle(lineWidth: 10, lineCap: .round, lineJoin: .round))
+                MapPolyline(coordinates: nav.remainingCoordinates)
                     .stroke(ClearTheme.activity, style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round))
             }
 
+            if nav.isNavigating, let step = nav.currentStep, step.direction != .arrive {
+                Annotation("", coordinate: step.targetCoordinate) {
+                    Circle()
+                        .fill(ClearTheme.amber)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(.white, lineWidth: 2.5))
+                }
+            }
+
             if nav.isDemoRoute, let cur = nav.currentLocation {
-                Annotation("当前位置", coordinate: cur.coordinate) {
+                Annotation("我", coordinate: cur.coordinate) {
                     Circle()
                         .fill(ClearTheme.sleep)
                         .frame(width: 14, height: 14)
@@ -75,7 +101,7 @@ struct NavigationTabView: View {
                     .tint(ClearTheme.heart)
             }
         }
-        .mapStyle(.standard(elevation: .flat))
+        .mapStyle(.standard(elevation: .flat, showsTraffic: nav.travelMode == .driving))
         .ignoresSafeArea(edges: .top)
     }
 
@@ -87,7 +113,7 @@ struct NavigationTabView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(ClearTheme.inkSecondary)
-                TextField("搜索目的地（同步手表箭头与路径）", text: $nav.searchQuery)
+                TextField("输入目的地或路名", text: $nav.searchQuery)
                     .font(.system(size: 14))
                     .focused($searchFocused)
                     .submitLabel(.search)
@@ -98,6 +124,7 @@ struct NavigationTabView: View {
                     Button {
                         nav.searchQuery = ""
                         nav.searchResults = []
+                        nav.searchSuggestions = []
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .foregroundStyle(ClearTheme.inkSecondary)
@@ -162,7 +189,45 @@ struct NavigationTabView: View {
         }
     }
 
-    // MARK: - Search Results Dropdown
+    // MARK: - Instant Autocomplete Suggestions & Search Results
+
+    private var suggestionsList: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(nav.searchSuggestions.enumerated()), id: \.element.id) { idx, item in
+                if idx > 0 {
+                    Divider().overlay(ClearTheme.cardBorder)
+                }
+                Button {
+                    searchFocused = false
+                    Task { await nav.selectSuggestion(item) }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(ClearTheme.inkSecondary)
+                            .font(.system(size: 13))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(ClearTheme.inkPrimary)
+                                .lineLimit(1)
+                            if !item.subtitle.isEmpty {
+                                Text(item.subtitle)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(ClearTheme.inkSecondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .background(ClearTheme.cardSurface.opacity(0.98), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(ClearTheme.cardBorder, lineWidth: 1))
+    }
 
     private var searchResultsList: some View {
         VStack(spacing: 0) {
@@ -199,32 +264,35 @@ struct NavigationTabView: View {
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(ClearTheme.cardBorder, lineWidth: 1))
     }
 
-    // MARK: - Active Turn-by-Turn Banner
+    // MARK: - Active Turn-by-Turn Banner (Live Countdown + Road Name)
 
     private func activeTurnBanner(step: NavStepItem) -> some View {
-        ClearCard(padding: 16) {
+        ClearCard(padding: 15) {
             HStack(spacing: 14) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 15, style: .continuous)
                         .fill(ClearTheme.activity)
-                        .frame(width: 54, height: 54)
+                        .frame(width: 52, height: 52)
                     Image(systemName: step.direction.symbolName)
-                        .font(.system(size: 26, weight: .bold))
+                        .font(.system(size: 25, weight: .bold))
                         .foregroundStyle(.white)
                 }
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
-                        Text(WatchNavigationPayload.formatMeters(step.distanceMeters))
-                            .font(.system(size: 20, weight: .bold, design: .rounded))
+                        Text(WatchNavigationPayload.formatMeters(nav.liveDistanceToNextTurnMeters))
+                            .font(.system(size: 21, weight: .bold, design: .rounded))
                             .foregroundStyle(ClearTheme.inkPrimary)
                             .monospacedDigit()
-                        Text(step.direction.shortLabel)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(ClearTheme.activity)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(ClearTheme.activity.opacity(0.12), in: Capsule())
+                        if let road = step.roadName {
+                            Text(road)
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(ClearTheme.activity)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(ClearTheme.activity.opacity(0.12), in: Capsule())
+                                .lineLimit(1)
+                        }
                     }
                     Text(step.instruction)
                         .font(.system(size: 13, weight: .medium))
@@ -232,6 +300,17 @@ struct NavigationTabView: View {
                         .lineLimit(2)
                 }
                 Spacer(minLength: 0)
+
+                Button {
+                    nav.toggleOverviewAndFollow()
+                } label: {
+                    Image(systemName: nav.isFollowingUser ? "map" : "location.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(ClearTheme.activity)
+                        .frame(width: 34, height: 34)
+                        .background(ClearTheme.activity.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
             }
         }
     }
@@ -244,20 +323,28 @@ struct NavigationTabView: View {
                 VStack(spacing: 12) {
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "applewatch")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(ClearTheme.activity)
-                                Text("手表已同步箭头与路径")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(ClearTheme.activity)
-                            }
-                            Text("\(dest.name) · \(WatchNavigationPayload.formatMeters(nav.routeDistanceMeters)) · \(WatchNavigationPayload.formatETA(nav.routeExpectedSeconds))")
-                                .font(.system(size: 13, weight: .medium))
+                            Text(dest.name)
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(ClearTheme.inkPrimary)
+                                .lineLimit(1)
+                            Text("剩 \(WatchNavigationPayload.formatMeters(nav.liveRemainingDistanceMeters)) · 约 \(WatchNavigationPayload.formatETA(nav.liveRemainingSeconds)) · 已同步手表地图")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(ClearTheme.inkSecondary)
+                                .monospacedDigit()
                                 .lineLimit(1)
                         }
                         Spacer()
+                        Button {
+                            showingStepsSheet = true
+                        } label: {
+                            Label("路线", systemImage: "list.bullet")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(ClearTheme.inkPrimary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(ClearTheme.subtleSurface, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     HStack(spacing: 10) {
@@ -265,7 +352,7 @@ struct NavigationTabView: View {
                             Button {
                                 nav.advanceDemoStep()
                             } label: {
-                                Text("下一步转向")
+                                Text("下一步")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(ClearTheme.sleep)
                                     .frame(maxWidth: .infinity)
@@ -274,10 +361,11 @@ struct NavigationTabView: View {
                             }
                             .buttonStyle(.plain)
                         }
+
                         Button {
                             nav.pushPayloadToWatch(force: true)
                         } label: {
-                            Text("重推手表")
+                            Text("同步手表")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(ClearTheme.activity)
                                 .frame(maxWidth: .infinity)
@@ -289,7 +377,7 @@ struct NavigationTabView: View {
                         Button {
                             nav.stopNavigation(notifyWatch: true)
                         } label: {
-                            Text("结束导航")
+                            Text("结束")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity)
@@ -311,6 +399,17 @@ struct NavigationTabView: View {
                                 .foregroundStyle(ClearTheme.inkSecondary)
                         }
                         Spacer()
+                        Button {
+                            showingStepsSheet = true
+                        } label: {
+                            Text("路线(\(nav.steps.count))")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(ClearTheme.inkPrimary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(ClearTheme.subtleSurface, in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     Button {
@@ -318,7 +417,7 @@ struct NavigationTabView: View {
                     } label: {
                         HStack(spacing: 7) {
                             Image(systemName: "location.north.fill")
-                            Text("开始导航并同步 Apple Watch")
+                            Text("开始导航（手表显示道路与路线）")
                         }
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(.white)
@@ -330,14 +429,9 @@ struct NavigationTabView: View {
                 }
             } else {
                 HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("手机定位 · 手表实时看箭头/路径")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(ClearTheme.inkPrimary)
-                        Text("搜索目的地开始导航，手表抬腕即看大箭头与地图折线")
-                            .font(.system(size: 11))
-                            .foregroundStyle(ClearTheme.inkSecondary)
-                    }
+                    Text("搜索目的地开始导航，手表同步道路与路线")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(ClearTheme.inkSecondary)
                     Spacer()
                     Button {
                         nav.startDemoNavigation(autoBegin: true)
@@ -345,13 +439,45 @@ struct NavigationTabView: View {
                         Text("演示")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(ClearTheme.activity)
-                            .padding(.horizontal, 13)
-                            .padding(.vertical, 8)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
                             .background(ClearTheme.activity.opacity(0.12), in: Capsule())
                     }
                     .buttonStyle(.plain)
                 }
             }
+        }
+    }
+
+    // MARK: - Turn-by-Turn Road Steps Sheet
+
+    private var routeStepsSheet: some View {
+        NavigationStack {
+            List {
+                ForEach(Array(nav.steps.enumerated()), id: \.element.id) { idx, step in
+                    HStack(spacing: 12) {
+                        Image(systemName: step.direction.symbolName)
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(idx == nav.currentStepIndex ? ClearTheme.activity : ClearTheme.inkSecondary)
+                            .frame(width: 28, height: 28)
+                            .background(
+                                (idx == nav.currentStepIndex ? ClearTheme.activity : ClearTheme.inkSecondary).opacity(0.12),
+                                in: Circle()
+                            )
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(step.instruction)
+                                .font(.system(size: 14, weight: idx == nav.currentStepIndex ? .bold : .regular))
+                                .foregroundStyle(ClearTheme.inkPrimary)
+                            Text(WatchNavigationPayload.formatMeters(step.distanceMeters))
+                                .font(.system(size: 12))
+                                .foregroundStyle(ClearTheme.inkSecondary)
+                                .monospacedDigit()
+                        }
+                    }
+                }
+            }
+            .navigationTitle("途经道路与转向")
+            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }

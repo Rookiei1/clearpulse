@@ -65,6 +65,29 @@ final class PhoneWatchBridge: NSObject, ObservableObject {
         send(.alarmSync(alarms))
     }
 
+    func pushNavigation(_ payload: WatchNavigationPayload?) {
+        guard WCSession.isSupported() else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+
+        if let payload {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            if let data = try? encoder.encode(payload) {
+                cachedContextDict[WatchBridgeMessage.navContextKey] = data
+                try? session.updateApplicationContext(cachedContextDict)
+            }
+            if session.isReachable, let dict = WatchBridgeMessage.navigationUpdate(payload).encodedDictionary() {
+                session.sendMessage(dict, replyHandler: nil, errorHandler: nil)
+            }
+        } else {
+            cachedContextDict.removeValue(forKey: WatchBridgeMessage.navContextKey)
+            try? session.updateApplicationContext(cachedContextDict)
+            send(.navigationEnded)
+        }
+        lastSyncedAt = Date()
+    }
+
     func send(_ message: WatchBridgeMessage) {
         guard WCSession.isSupported() else { return }
         let session = WCSession.default

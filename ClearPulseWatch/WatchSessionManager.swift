@@ -16,11 +16,14 @@ final class WatchSessionManager: NSObject, ObservableObject {
     let alarmScheduler = WatchAlarmScheduler()
 
     private let cacheKey = "clearpulse_watch_payload_v1"
+    private let navCacheKey = "clearpulse_watch_nav_v1"
     private var lastNavStepIndex: Int = -1
+    private var lastPreAlertStepIndex: Int = -1
 
     override init() {
         super.init()
         loadCachedPayload()
+        loadCachedNavigation()
         alarmScheduler.onSyncAck = { [weak self] ack in
             self?.send(.alarmSyncAck(ack))
         }
@@ -98,8 +101,10 @@ final class WatchSessionManager: NSObject, ObservableObject {
         WKInterfaceDevice.current().play(.click)
         activeNavigation = nil
         lastNavStepIndex = -1
+        lastPreAlertStepIndex = -1
+        saveCachedNavigation(nil)
         send(.navigationEnded)
-        showTransientBanner("已同步手机结束导航")
+        showTransientBanner("已结束导航")
     }
 
     func sendCompletedWorkout(_ sessionRecord: GuidedWorkoutSession) {
@@ -183,15 +188,12 @@ final class WatchSessionManager: NSObject, ObservableObject {
             WKInterfaceDevice.current().play(.start)
             pendingRemoteWorkoutMode = mode
         case .navigationUpdate(let nav):
-            let stepped = (nav.stepIndex != lastNavStepIndex) || (nav.distanceToNextTurnMeters <= 40 && activeNavigation?.distanceToNextTurnMeters ?? 999 > 40)
-            activeNavigation = nav
-            lastNavStepIndex = nav.stepIndex
-            if stepped {
-                WKInterfaceDevice.current().play(.directionUp)
-            }
+            applyNavigation(nav)
         case .navigationEnded:
             activeNavigation = nil
             lastNavStepIndex = -1
+            lastPreAlertStepIndex = -1
+            saveCachedNavigation(nil)
             WKInterfaceDevice.current().play(.stop)
         case .alarmSync(let incomingAlarms):
             alarmScheduler.applySyncedAlarms(incomingAlarms)
@@ -234,6 +236,50 @@ final class WatchSessionManager: NSObject, ObservableObject {
         }
     }
 
+    private func applyNavigation(_ nav: WatchNavigationPayload) {
+        let prevDist = activeNavigation?.distanceToNextTurnMeters ?? 999
+        let stepChanged = nav.stepIndex != lastNavStepIndex
+        let enteredTurnZone = nav.distanceToNextTurnMeters <= 35 && prevDist > 35
+        let enteredPreAlert = nav.distanceToNextTurnMeters <= 85 && nav.distanceToNextTurnMeters > 35 && lastPreAlertStepIndex != nav.stepIndex
+
+        activeNavigation = nav
+        lastNavStepIndex = nav.stepIndex
+        saveCachedNavigation(nav)
+
+        if nav.direction == .arrive && nav.distanceToNextTurnMeters <= 35 {
+            WKInterfaceDevice.current().play(.success)
+        } else if stepChanged || enteredTurnZone {
+            WKInterfaceDevice.current().play(.directionUp)
+        } else if enteredPreAlert {
+            lastPreAlertStepIndex = nav.stepIndex
+            WKInterfaceDevice.current().play(.click)
+        }
+    }
+
+    private func loadCachedNavigation() {
+        guard let data = UserDefaults.standard.data(forKey: navCacheKey) else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        if let decoded = try? decoder.decode(WatchNavigationPayload.self, from: data),
+           decoded.isActive,
+           Date().timeIntervalSince(decoded.updatedAt) < 3600 {
+            activeNavigation = decoded
+            lastNavStepIndex = decoded.stepIndex
+        }
+    }
+
+    private func saveCachedNavigation(_ value: WatchNavigationPayload?) {
+        guard let value else {
+            UserDefaults.standard.removeObject(forKey: navCacheKey)
+            return
+        }
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        if let data = try? encoder.encode(value) {
+            UserDefaults.standard.set(data, forKey: navCacheKey)
+        }
+    }
+
     private func applyContextDictionary(_ ctx: [String: Any]) {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -245,6 +291,17 @@ final class WatchSessionManager: NSObject, ObservableObject {
            let incomingAlarms = try? decoder.decode([SilentWatchAlarm].self, from: alarmData) {
             alarmScheduler.applySyncedAlarms(incomingAlarms)
         }
+        if let navData = ctx[WatchBridgeMessage.navContextKey] as? Data,
+           let decodedNav = try? decoder.decode(WatchNavigationPayload.self, from: navData),
+           decodedNav.isActive {
+            applyNavigation(decodedNav)
+        } else if ctx.keys.contains(WatchBridgeMessage.contextKey) && ctx[WatchBridgeMessage.navContextKey] == nil {
+            // Navigation explicitly cleared on phone
+            if activeNavigation != nil {
+                activeNavigation = nil
+                saveCachedNavigation(nil)
+            }
+        }
     }
 }
 
@@ -252,12 +309,14 @@ extension WatchSessionManager: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         let summaryData = session.receivedApplicationContext[WatchBridgeMessage.contextKey] as? Data
         let alarmsData = session.receivedApplicationContext[WatchBridgeMessage.alarmsContextKey] as? Data
+        let navData = session.receivedApplicationContext[WatchBridgeMessage.navContextKey] as? Data
         let reachable = session.isReachable
         Task { @MainActor [weak self] in
             self?.isReachable = reachable
             var restored: [String: Any] = [:]
             if let summaryData { restored[WatchBridgeMessage.contextKey] = summaryData }
             if let alarmsData { restored[WatchBridgeMessage.alarmsContextKey] = alarmsData }
+            if let navData { restored[WatchBridgeMessage.navContextKey] = navData }
             self?.applyContextDictionary(restored)
         }
     }
@@ -272,10 +331,12 @@ extension WatchSessionManager: WCSessionDelegate {
     nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
         let summaryData = applicationContext[WatchBridgeMessage.contextKey] as? Data
         let alarmsData = applicationContext[WatchBridgeMessage.alarmsContextKey] as? Data
+        let navData = applicationContext[WatchBridgeMessage.navContextKey] as? Data
         Task { @MainActor [weak self] in
             var incoming: [String: Any] = [:]
             if let summaryData { incoming[WatchBridgeMessage.contextKey] = summaryData }
             if let alarmsData { incoming[WatchBridgeMessage.alarmsContextKey] = alarmsData }
+            if let navData { incoming[WatchBridgeMessage.navContextKey] = navData }
             self?.applyContextDictionary(incoming)
         }
     }

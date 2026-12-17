@@ -232,20 +232,28 @@ final class ClearPulseTests: XCTestCase {
         XCTAssertEqual(WatchNavigationPayload.formatMeters(180), "180 米")
         XCTAssertEqual(WatchNavigationPayload.formatMeters(1450), "1.5 公里")
         XCTAssertEqual(WatchNavigationPayload.formatETA(900), "15 分钟")
+        XCTAssertEqual(WatchNavigationPayload.extractRoadName(from: "前方 180 米右转进入南京东路"), "南京东路")
+        XCTAssertEqual(WatchNavigationPayload.extractRoadName(from: "沿中山东一路前行 400 米"), "中山东一路")
 
         let navPayload = WatchNavigationPayload(
             isActive: true,
             destinationName: "滨江慢跑公园",
             travelMode: .walking,
             direction: .right,
-            instruction: "前方 180 米右转",
+            instruction: "前方 180 米右转进入南京东路",
+            currentRoadName: "南京东路",
             distanceToNextTurnMeters: 180,
             remainingDistanceMeters: 1350,
             remainingSeconds: 960,
             bearingDegrees: 84,
             currentLocation: NavCoord(lat: 31.2304, lon: 121.4737),
+            nextTurnLocation: NavCoord(lat: 31.2340, lon: 121.4748),
             destinationLocation: NavCoord(lat: 31.2382, lon: 121.4820),
             routePoints: [NavCoord(lat: 31.2304, lon: 121.4737), NavCoord(lat: 31.2382, lon: 121.4820)],
+            completedPointIndex: 0,
+            upcomingSteps: [
+                WatchNavStepSummary(id: 0, direction: .right, instruction: "右转进入南京东路", roadName: "南京东路", distanceMeters: 180)
+            ],
             stepIndex: 0,
             totalSteps: 3
         )
@@ -257,6 +265,8 @@ final class ClearPulseTests: XCTestCase {
             return
         }
         XCTAssertEqual(restored.destinationName, "滨江慢跑公园")
+        XCTAssertEqual(restored.currentRoadName, "南京东路")
+        XCTAssertEqual(restored.upcomingSteps.count, 1)
         XCTAssertEqual(restored.direction, .right)
         XCTAssertEqual(restored.routePoints.count, 2)
     }

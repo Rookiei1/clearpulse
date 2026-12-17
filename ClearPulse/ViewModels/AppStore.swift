@@ -76,10 +76,10 @@ final class AppStore: ObservableObject {
             self?.handleWatchMessage(message)
         }
         navigationManager.onSyncToWatch = { [weak self] payload in
-            self?.watchBridge.send(.navigationUpdate(payload))
+            self?.watchBridge.pushNavigation(payload)
         }
         navigationManager.onNavigationEnded = { [weak self] in
-            self?.watchBridge.send(.navigationEnded)
+            self?.watchBridge.pushNavigation(nil)
         }
         silentAlarmManager.onAlarmsChanged = { [weak self] alarms in
             guard let self else { return }
