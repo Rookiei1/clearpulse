@@ -235,8 +235,8 @@ final class WatchAlarmScheduler: NSObject, ObservableObject {
         content.body = wave == 0
             ? "\(alarm.timeString) · 抬腕轻点「我醒了」停止连震"
             : "\(alarm.timeString) · 第 \(wave + 1)/\(totalWaves) 波腕部震动"
-        // Digital-zero WAV triggers Watch Taptic Engine haptic pulse with ZERO speaker audio
-        content.sound = UNNotificationSound(named: UNNotificationSoundName("silent_haptic.wav"))
+        // watchOS supports `.default` for notification haptic delivery (with zero speaker audio in Watch Silent Mode).
+        content.sound = .default
         content.categoryIdentifier = Self.categoryIdentifier
         content.interruptionLevel = .timeSensitive
         content.userInfo = [
@@ -326,7 +326,7 @@ extension WatchAlarmScheduler: UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse
     ) async {
         let actionId = response.actionIdentifier
-        let userInfo = response.request.content.userInfo
+        let userInfo = response.notification.request.content.userInfo
         let alarmIdStr = userInfo["alarmId"] as? String
         let label = (userInfo["alarmLabel"] as? String) ?? "静音震动闹钟"
         let hour = (userInfo["alarmHour"] as? Int) ?? Calendar.current.component(.hour, from: Date())

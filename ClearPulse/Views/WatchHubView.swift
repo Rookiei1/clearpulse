@@ -595,7 +595,7 @@ private struct PhoneAlarmSection: View {
                         .frame(width: 40, height: 40)
                         .background(ClearTheme.activity.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("纯震动叫醒 · 绝不响铃")
+                        Text("纯震动叫醒 · 多波腕部触感")
                             .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(ClearTheme.inkPrimary)
                         Text(alarmManager.lastSyncNote)
@@ -605,7 +605,20 @@ private struct PhoneAlarmSection: View {
                     }
                     Spacer()
                 }
-                .padding(.bottom, 14)
+                .padding(.bottom, 10)
+
+                HStack(spacing: 6) {
+                    Image(systemName: "bell.slash.fill")
+                        .font(.system(size: 11))
+                    Text("手表控制中心开启静音（划掉小铃铛）后，独立多波连震全程完全无声")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(ClearTheme.activity)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(ClearTheme.activity.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .padding(.bottom, 12)
 
                 SectionHeaderLabel(title: "一键速订（点一下立即推到手表）")
                     .padding(.bottom, 8)
