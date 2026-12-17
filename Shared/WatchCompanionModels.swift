@@ -1,169 +1,6 @@
 import Foundation
 
-// MARK: - 1. Precision Watch Disconnect Locator ("断连前一秒极精确定位")
-
-public enum WatchDisconnectTrigger: String, Codable, Hashable, Sendable {
-    case bluetoothLinkLost
-    case watchReachabilityLost
-    case manualCheckpoint
-
-    public var displayName: String {
-        switch self {
-        case .bluetoothLinkLost: return "手表蓝牙断连"
-        case .watchReachabilityLost: return "手表离开通信范围"
-        case .manualCheckpoint: return "手动记位"
-        }
-    }
-
-    public var symbolName: String {
-        switch self {
-        case .bluetoothLinkLost: return "antenna.radiowaves.left.and.right.slash"
-        case .watchReachabilityLost: return "applewatch.slash"
-        case .manualCheckpoint: return "mappin.and.ellipse"
-        }
-    }
-}
-
-public struct WatchDisconnectPin: Identifiable, Codable, Hashable, Sendable {
-    public let id: UUID
-    public let disconnectedAt: Date
-    public let locationCapturedAt: Date
-    public let latitude: Double
-    public let longitude: Double
-    public let horizontalAccuracyMeters: Double
-    public let verticalAccuracyMeters: Double?
-    public let altitudeMeters: Double?
-    public let floorLevel: Int?
-    public var addressTitle: String
-    public var addressDetail: String
-    public let trigger: WatchDisconnectTrigger
-    public var isRefinedPostDrop: Bool
-
-    public init(
-        id: UUID = UUID(),
-        disconnectedAt: Date = Date(),
-        locationCapturedAt: Date = Date(),
-        latitude: Double,
-        longitude: Double,
-        horizontalAccuracyMeters: Double,
-        verticalAccuracyMeters: Double? = nil,
-        altitudeMeters: Double? = nil,
-        floorLevel: Int? = nil,
-        addressTitle: String = "正在解析精确地址…",
-        addressDetail: String = "",
-        trigger: WatchDisconnectTrigger = .bluetoothLinkLost,
-        isRefinedPostDrop: Bool = false
-    ) {
-        self.id = id
-        self.disconnectedAt = disconnectedAt
-        self.locationCapturedAt = locationCapturedAt
-        self.latitude = latitude
-        self.longitude = longitude
-        self.horizontalAccuracyMeters = max(1, horizontalAccuracyMeters)
-        self.verticalAccuracyMeters = verticalAccuracyMeters
-        self.altitudeMeters = altitudeMeters
-        self.floorLevel = floorLevel
-        self.addressTitle = addressTitle
-        self.addressDetail = addressDetail
-        self.trigger = trigger
-        self.isRefinedPostDrop = isRefinedPostDrop
-    }
-
-    public var secondsBeforeDisconnect: Double {
-        max(0, disconnectedAt.timeIntervalSince(locationCapturedAt))
-    }
-
-    public var captureTimingLabel: String {
-        if trigger == .manualCheckpoint {
-            return "手动精准锁定"
-        }
-        let sec = secondsBeforeDisconnect
-        if sec <= 2.0 {
-            return String(format: "断连前 %.1f 秒锁定", max(0.3, sec))
-        } else if sec < 60 {
-            return "断连前 \(Int(sec.rounded())) 秒锁定"
-        } else {
-            return "断连前最后一次高精定位"
-        }
-    }
-
-    public var precisionBadge: String {
-        let acc = horizontalAccuracyMeters
-        let formatted = acc < 10 ? String(format: "±%.1f 米", acc) : "±\(Int(acc.rounded())) 米"
-        if acc <= 8 {
-            return "\(formatted) · 极精准"
-        } else if acc <= 20 {
-            return "\(formatted) · 高精度"
-        } else {
-            return "\(formatted) · 常规"
-        }
-    }
-
-    public var coordinateText: String {
-        String(format: "%.6f, %.6f", latitude, longitude)
-    }
-
-    public var floorLabel: String? {
-        guard let floorLevel else { return nil }
-        if floorLevel < 0 {
-            return "地下 \(abs(floorLevel)) 层"
-        }
-        return "\(floorLevel) 楼"
-    }
-}
-
-/// Pure helper that selects the single best pre-disconnect fix from a rolling GPS buffer.
-public struct PrecisionFixSample: Hashable, Sendable {
-    public let timestamp: Date
-    public let latitude: Double
-    public let longitude: Double
-    public let horizontalAccuracy: Double
-    public let verticalAccuracy: Double?
-    public let altitude: Double?
-    public let floorLevel: Int?
-
-    public init(
-        timestamp: Date,
-        latitude: Double,
-        longitude: Double,
-        horizontalAccuracy: Double,
-        verticalAccuracy: Double? = nil,
-        altitude: Double? = nil,
-        floorLevel: Int? = nil
-    ) {
-        self.timestamp = timestamp
-        self.latitude = latitude
-        self.longitude = longitude
-        self.horizontalAccuracy = horizontalAccuracy
-        self.verticalAccuracy = verticalAccuracy
-        self.altitude = altitude
-        self.floorLevel = floorLevel
-    }
-
-    /// Selects the highest-precision GPS fix captured just before disconnect.
-    /// Prefers valid fixes within 12 seconds prior to `disconnectTime`, minimizing `horizontalAccuracy + agePenalty`.
-    public static func selectBestPreDisconnect(
-        from samples: [PrecisionFixSample],
-        disconnectTime: Date
-    ) -> PrecisionFixSample? {
-        let valid = samples.filter { $0.horizontalAccuracy > 0 && $0.timestamp <= disconnectTime.addingTimeInterval(0.5) }
-        guard !valid.isEmpty else { return nil }
-
-        let recentWindow = valid.filter { disconnectTime.timeIntervalSince($0.timestamp) <= 12.0 }
-        let candidates = recentWindow.isEmpty ? valid : recentWindow
-
-        return candidates.min { lhs, rhs in
-            let ageL = max(0, disconnectTime.timeIntervalSince(lhs.timestamp))
-            let ageR = max(0, disconnectTime.timeIntervalSince(rhs.timestamp))
-            // Favor tight horizontal accuracy while gently preferring fixes closest to ~1 second before drop.
-            let scoreL = lhs.horizontalAccuracy + ageL * 0.85
-            let scoreR = rhs.horizontalAccuracy + ageR * 0.85
-            return scoreL < scoreR
-        }
-    }
-}
-
-// MARK: - 2. One-Tap Silent Vibration-Only Watch Alarm ("手表纯震动静音闹钟")
+// MARK: - Silent Vibration-Only Watch Alarms
 
 public enum AlarmRepeatRule: String, Codable, Hashable, CaseIterable, Identifiable, Sendable {
     case once
@@ -187,22 +24,6 @@ public enum AlarmVibrationIntensity: String, Codable, Hashable, CaseIterable, Id
     case strong
 
     public var id: String { rawValue }
-
-    public var displayName: String {
-        switch self {
-        case .gentle: return "轻柔 3 波"
-        case .standard: return "标准 5 波"
-        case .strong: return "强力 8 波"
-        }
-    }
-
-    public var shortTag: String {
-        switch self {
-        case .gentle: return "3波震动"
-        case .standard: return "5波连震"
-        case .strong: return "8波强震"
-        }
-    }
 
     public var burstCount: Int {
         switch self {
@@ -236,7 +57,7 @@ public struct SilentWatchAlarm: Identifiable, Codable, Hashable, Sendable {
         id: UUID = UUID(),
         hour: Int,
         minute: Int,
-        label: String = "静音震动起床",
+        label: String = "震动定时",
         isEnabled: Bool = true,
         repeatRule: AlarmRepeatRule = .once,
         intensity: AlarmVibrationIntensity = .standard,
@@ -303,22 +124,21 @@ public struct SilentWatchAlarm: Identifiable, Codable, Hashable, Sendable {
         }
     }
 
-    public func countdownText(from now: Date = Date(), calendar: Calendar = .current) -> String {
+    public func shortCountdown(from now: Date = Date(), calendar: Calendar = .current) -> String {
         guard isEnabled, let target = nextFireDate(after: now, calendar: calendar) else {
-            return "已关闭"
+            return repeatRule.displayName
         }
         let secs = max(0, target.timeIntervalSince(now))
         let mins = max(1, Int((secs / 60.0).rounded()))
         if mins < 60 {
-            return "\(mins) 分钟后纯震动"
+            return "\(mins)分钟后"
         }
         let hours = mins / 60
         let rem = mins % 60
         if hours < 24 {
-            return rem == 0 ? "\(hours) 小时后纯震动" : "\(hours) 小时 \(rem) 分后纯震动"
+            return rem == 0 ? "\(hours)小时后" : "\(hours)时\(rem)分后"
         }
-        let days = hours / 24
-        return "\(days) 天后纯震动"
+        return repeatRule.displayName
     }
 }
 

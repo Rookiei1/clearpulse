@@ -11,7 +11,6 @@ final class PhoneWatchBridge: NSObject, ObservableObject {
     @Published private(set) var lastStatusNote: String = "等待连接 Apple Watch"
 
     var onIncomingMessage: ((WatchBridgeMessage) -> Void)?
-    var onReachabilityChanged: ((Bool, Bool, Bool) -> Void)?
 
     private var cachedContextDict: [String: Any] = [:]
 
@@ -83,7 +82,6 @@ final class PhoneWatchBridge: NSObject, ObservableObject {
         isPaired = paired
         isWatchAppInstalled = installed
         isReachable = reachable
-        onReachabilityChanged?(paired, installed, reachable)
         if !paired {
             lastStatusNote = "尚未检测到已配对的 Apple Watch"
         } else if !installed {

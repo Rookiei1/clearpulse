@@ -230,11 +230,8 @@ final class WatchAlarmScheduler: NSObject, ObservableObject {
         suffix: String
     ) -> UNNotificationRequest {
         let content = UNMutableNotificationContent()
-        content.title = "⏰ \(alarm.label)"
-        content.subtitle = "纯震动 · 静音叫醒"
-        content.body = wave == 0
-            ? "\(alarm.timeString) · 抬腕轻点「我醒了」停止连震"
-            : "\(alarm.timeString) · 第 \(wave + 1)/\(totalWaves) 波腕部震动"
+        content.title = "⏰ \(alarm.timeString)"
+        content.body = "震动定时"
         // watchOS supports `.default` for notification haptic delivery (with zero speaker audio in Watch Silent Mode).
         content.sound = .default
         content.categoryIdentifier = Self.categoryIdentifier

@@ -32,8 +32,6 @@ class DualTargetReleaseVerifierTests(unittest.TestCase):
             "NSHealthShareUsageDescription": "Reads Apple Health data locally.",
             "NSHealthUpdateUsageDescription": "Read-only; does not write HealthKit records.",
             "NSLocationWhenInUseUsageDescription": "Uses location for route navigation synced to Apple Watch.",
-            "NSLocationAlwaysAndWhenInUseUsageDescription": "Captures precision Watch disconnect location in background.",
-            "NSBluetoothAlwaysUsageDescription": "Monitors Apple Watch Bluetooth link for disconnect pin capture.",
         }
         watch_info = {
             "CFBundleIdentifier": verify_release.WATCH_BUNDLE_ID,

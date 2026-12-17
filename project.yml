@@ -67,12 +67,8 @@ targets:
           - UIInterfaceOrientationPortrait
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        UIBackgroundModes:
-          - location
-        NSBluetoothAlwaysUsageDescription: 清律使用蓝牙监测 Apple Watch 连接状态，在手表与手机意外断开连接的瞬间立即触发高精度定位记录。
         NSHealthShareUsageDescription: 清律仅在您的设备本地只读 Apple Health 中的步数、活动能量、体能训练、心率、HRV 与睡眠阶段数据，用于生成清爽的个人节律分析并与您的 Apple Watch 同步摘要。
         NSHealthUpdateUsageDescription: 清律当前版本仅读取 Apple Health 健康与睡眠数据，不会向 Apple Health 写入或修改任何记录。
-        NSLocationAlwaysAndWhenInUseUsageDescription: 清律在您开启防丢守护时使用始终定位，以便在 Apple Watch 与手机断开连接的瞬间自动锁定前一秒的精确位置与楼层，帮您快速找回手表。
         NSLocationWhenInUseUsageDescription: 清律需要获取您的当前位置，用于路线规划、实时导航并将转向箭头与路径同步显示在您的 Apple Watch 上。
     entitlements:
       path: ClearPulse/ClearPulse.entitlements

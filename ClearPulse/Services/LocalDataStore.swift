@@ -6,8 +6,6 @@ struct PersistedLocalState: Codable {
     var checkIns: [WatchCheckIn] = []
     var waterByDayKey: [String: Int] = [:]
     var demoModeEnabled: Bool = false
-    var watchGuardEnabled: Bool = true
-    var disconnectPins: [WatchDisconnectPin] = []
     var silentAlarms: [SilentWatchAlarm] = []
 
     init() {}
@@ -19,8 +17,6 @@ struct PersistedLocalState: Codable {
         checkIns = try c.decodeIfPresent([WatchCheckIn].self, forKey: .checkIns) ?? []
         waterByDayKey = try c.decodeIfPresent([String: Int].self, forKey: .waterByDayKey) ?? [:]
         demoModeEnabled = try c.decodeIfPresent(Bool.self, forKey: .demoModeEnabled) ?? false
-        watchGuardEnabled = try c.decodeIfPresent(Bool.self, forKey: .watchGuardEnabled) ?? true
-        disconnectPins = try c.decodeIfPresent([WatchDisconnectPin].self, forKey: .disconnectPins) ?? []
         silentAlarms = try c.decodeIfPresent([SilentWatchAlarm].self, forKey: .silentAlarms) ?? []
     }
 }

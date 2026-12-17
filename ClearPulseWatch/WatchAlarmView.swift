@@ -10,43 +10,39 @@ struct WatchAlarmView: View {
         ScrollView {
             VStack(spacing: 8) {
                 HStack {
-                    Image(systemName: "iphone.radiowaves.left.and.right")
-                        .font(.system(size: 11))
-                        .foregroundStyle(mint)
-                    Text("纯震动闹钟")
-                        .font(.system(size: 13, weight: .bold))
+                    Text("闹钟")
+                        .font(.system(size: 14, weight: .bold))
                     Spacer()
-                    Text("不响铃")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(mint)
+                    Button("试震") {
+                        scheduler.playTestVibrationBurst()
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(mint)
+                    .buttonStyle(.plain)
                 }
                 .padding(.horizontal, 4)
 
                 if scheduler.alarms.isEmpty {
                     VStack(spacing: 6) {
-                        Image(systemName: "alarm.waves.left.and.right")
+                        Image(systemName: "alarm")
                             .font(.system(size: 24))
                             .foregroundStyle(mint)
-                        Text("在手机一键订闹钟")
-                            .font(.system(size: 12, weight: .semibold))
-                        Text("到点手腕连震叫醒，绝不响铃")
-                            .font(.system(size: 10))
+                        Text("暂无定时")
+                            .font(.system(size: 12))
                             .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
                     }
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 12)
                 } else {
                     ForEach(scheduler.alarms) { alarm in
                         HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: 1) {
                                 Text(alarm.timeString)
-                                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                                    .font(.system(size: 20, weight: .bold, design: .rounded))
                                     .monospacedDigit()
                                     .foregroundStyle(alarm.isEnabled ? .white : .secondary)
-                                Text("\(alarm.label) · \(alarm.intensity.shortTag)")
+                                Text(alarm.repeatRule.displayName)
                                     .font(.system(size: 10))
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
                             }
                             Spacer()
                             Button {
@@ -58,30 +54,24 @@ struct WatchAlarmView: View {
                             }
                             .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
                         .background(Color.white.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
                 }
 
                 HStack(spacing: 6) {
-                    Button {
+                    Button("+10分") {
                         scheduler.addQuickWatchNap(minutes: 10)
-                    } label: {
-                        Text("+10分小睡")
-                            .font(.system(size: 11, weight: .semibold))
-                            .frame(maxWidth: .infinity)
                     }
+                    .font(.system(size: 12, weight: .semibold))
                     .buttonStyle(.borderedProminent)
                     .tint(indigo)
 
-                    Button {
-                        scheduler.playTestVibrationBurst()
-                    } label: {
-                        Text("试震")
-                            .font(.system(size: 11, weight: .semibold))
-                            .frame(maxWidth: .infinity)
+                    Button("+20分") {
+                        scheduler.addQuickWatchNap(minutes: 20)
                     }
+                    .font(.system(size: 12, weight: .semibold))
                     .buttonStyle(.bordered)
                 }
             }
@@ -104,10 +94,10 @@ struct WatchAlarmRingingView: View {
                 ZStack {
                     Circle()
                         .stroke(mint.opacity(0.35), lineWidth: 4)
-                        .frame(width: 58, height: 58)
+                        .frame(width: 54, height: 54)
                         .scaleEffect(pulse)
                     Image(systemName: "alarm.waves.left.and.right.fill")
-                        .font(.system(size: 24, weight: .bold))
+                        .font(.system(size: 22, weight: .bold))
                         .foregroundStyle(mint)
                 }
 
@@ -115,15 +105,10 @@ struct WatchAlarmRingingView: View {
                     .font(.system(size: 28, weight: .bold, design: .rounded))
                     .monospacedDigit()
 
-                Text("\(alarm.label) · 仅震动")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
                 Button {
                     scheduler.stopForegroundRinging(snoozeMinutes: nil)
                 } label: {
-                    Text("我醒了")
+                    Text("关闭")
                         .font(.system(size: 14, weight: .bold))
                         .frame(maxWidth: .infinity)
                 }

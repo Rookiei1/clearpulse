@@ -23,15 +23,14 @@ struct RootTabView: View {
                 }
                 .tag(RootTab.navigation)
 
-            WatchHubView(
-                guardManager: store.watchGuardManager,
+            AlarmTabView(
                 alarmManager: store.silentAlarmManager,
                 bridge: store.watchBridge
             )
             .tabItem {
-                Label("手表", systemImage: "applewatch")
+                Label("闹钟", systemImage: "alarm")
             }
-            .tag(RootTab.watch)
+            .tag(RootTab.alarm)
 
             AnalyticsView()
                 .tabItem {

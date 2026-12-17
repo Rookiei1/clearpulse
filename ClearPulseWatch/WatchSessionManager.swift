@@ -102,10 +102,6 @@ final class WatchSessionManager: NSObject, ObservableObject {
         showTransientBanner("已同步手机结束导航")
     }
 
-    func sendHeartbeatToPhone() {
-        send(.watchHeartbeat(Date()))
-    }
-
     func sendCompletedWorkout(_ sessionRecord: GuidedWorkoutSession) {
         WKInterfaceDevice.current().play(.success)
         send(.completedGuidedWorkout(sessionRecord))
@@ -205,7 +201,7 @@ final class WatchSessionManager: NSObject, ObservableObject {
         case .testWatchVibration:
             alarmScheduler.playTestVibrationBurst()
             showTransientBanner("静音试震中（不响铃）")
-        case .ping, .requestRefresh, .submitCheckIn, .logWaterDelta, .completedGuidedWorkout, .alarmSyncAck, .watchHeartbeat:
+        case .ping, .requestRefresh, .submitCheckIn, .logWaterDelta, .completedGuidedWorkout, .alarmSyncAck:
             break
         }
     }
@@ -263,9 +259,6 @@ extension WatchSessionManager: WCSessionDelegate {
             if let summaryData { restored[WatchBridgeMessage.contextKey] = summaryData }
             if let alarmsData { restored[WatchBridgeMessage.alarmsContextKey] = alarmsData }
             self?.applyContextDictionary(restored)
-            if reachable {
-                self?.sendHeartbeatToPhone()
-            }
         }
     }
 
@@ -273,9 +266,6 @@ extension WatchSessionManager: WCSessionDelegate {
         let reachable = session.isReachable
         Task { @MainActor [weak self] in
             self?.isReachable = reachable
-            if reachable {
-                self?.sendHeartbeatToPhone()
-            }
         }
     }
 

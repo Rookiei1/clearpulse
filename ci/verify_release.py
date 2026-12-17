@@ -67,13 +67,8 @@ def verify_single_target(app, bundle_id, team_id, version, build_number, expecte
             require(isinstance(val, str) and bool(val.strip()), f"{label} ({bundle_id}): missing {purpose_key}")
 
     if bundle_id == IOS_BUNDLE_ID:
-        for key in (
-            "NSLocationWhenInUseUsageDescription",
-            "NSLocationAlwaysAndWhenInUseUsageDescription",
-            "NSBluetoothAlwaysUsageDescription",
-        ):
-            val = info.get(key)
-            require(isinstance(val, str) and bool(val.strip()), f"{label} ({bundle_id}): missing {key}")
+        loc_val = info.get("NSLocationWhenInUseUsageDescription")
+        require(isinstance(loc_val, str) and bool(loc_val.strip()), f"{label} ({bundle_id}): missing NSLocationWhenInUseUsageDescription")
 
     require(
         (app / "silent_haptic.wav").is_file(),

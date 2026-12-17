@@ -1,4 +1,3 @@
-import CoreLocation
 import Foundation
 import HealthKit
 import SwiftUI
@@ -7,7 +6,7 @@ enum RootTab: String, CaseIterable {
     case today
     case records
     case navigation
-    case watch
+    case alarm
     case analytics
 }
 
@@ -16,16 +15,10 @@ enum RecordsSegment: String, CaseIterable {
     case sleep = "睡眠"
 }
 
-enum WatchHubSegment: String, CaseIterable {
-    case locator = "防丢定位"
-    case alarm = "震动闹钟"
-}
-
 @MainActor
 final class AppStore: ObservableObject {
     @Published var selectedTab: RootTab = .today
     @Published var recordsSegment: RecordsSegment = .workouts
-    @Published var watchHubSegment: WatchHubSegment = .locator
     @Published var analyticsRangeDays: Int = 7
 
     @Published var goals: UserGoals
@@ -56,7 +49,6 @@ final class AppStore: ObservableObject {
 
     let watchBridge: PhoneWatchBridge
     let navigationManager: NavigationManager
-    let watchGuardManager: WatchGuardManager
     let silentAlarmManager: SilentAlarmManager
     private let healthKit = HealthKitManager()
     private let localStore: LocalDataStore
@@ -78,30 +70,16 @@ final class AppStore: ObservableObject {
         self.waterCupsToday = loaded.waterByDayKey[DateKeyFormatter.dayKey(for: Date())] ?? 0
         self.watchBridge = PhoneWatchBridge()
         self.navigationManager = NavigationManager()
-        self.watchGuardManager = WatchGuardManager()
         self.silentAlarmManager = SilentAlarmManager()
 
         watchBridge.onIncomingMessage = { [weak self] message in
             self?.handleWatchMessage(message)
-        }
-        watchBridge.onReachabilityChanged = { [weak self] paired, installed, reachable in
-            self?.watchGuardManager.handleWatchReachabilityChanged(
-                isPaired: paired,
-                isInstalled: installed,
-                isReachable: reachable
-            )
         }
         navigationManager.onSyncToWatch = { [weak self] payload in
             self?.watchBridge.send(.navigationUpdate(payload))
         }
         navigationManager.onNavigationEnded = { [weak self] in
             self?.watchBridge.send(.navigationEnded)
-        }
-        watchGuardManager.onPinsChanged = { [weak self] pins, enabled in
-            guard let self else { return }
-            self.localState.disconnectPins = pins
-            self.localState.watchGuardEnabled = enabled
-            self.persistLocalState()
         }
         silentAlarmManager.onAlarmsChanged = { [weak self] alarms in
             guard let self else { return }
@@ -115,14 +93,12 @@ final class AppStore: ObservableObject {
             self?.watchBridge.send(.testWatchVibration)
         }
 
-        watchGuardManager.restore(pins: loaded.disconnectPins, enabled: loaded.watchGuardEnabled)
         silentAlarmManager.restore(alarms: loaded.silentAlarms)
 
         applyLaunchArguments(launchArguments)
 
         if demoModeEnabled {
             loadDemoDataset()
-            watchGuardManager.loadDemoPinIfEmpty()
             silentAlarmManager.loadDemoAlarmsIfEmpty()
         } else {
             Task {
@@ -258,7 +234,6 @@ final class AppStore: ObservableObject {
         persistLocalState()
         if enabled {
             loadDemoDataset()
-            watchGuardManager.loadDemoPinIfEmpty()
             silentAlarmManager.loadDemoAlarmsIfEmpty()
             syncSummaryToWatch()
         } else {
@@ -355,20 +330,6 @@ final class AppStore: ObservableObject {
         watchBridge.send(.startWorkoutRemote(mode))
     }
 
-    // MARK: - Find Watch -> Jump into Navigation Tab
-
-    func navigateToWatchPin(_ pin: WatchDisconnectPin) {
-        selectedTab = .navigation
-        let place = PlaceSearchItem(
-            name: "Apple Watch 断连位置",
-            subtitle: "\(pin.addressTitle)（\(pin.precisionBadge)）",
-            coordinate: CLLocationCoordinate2D(latitude: pin.latitude, longitude: pin.longitude)
-        )
-        Task {
-            await navigationManager.selectDestinationAndPlan(place)
-        }
-    }
-
     // MARK: - Bidirectional Watch Sync
 
     func syncSummaryToWatch(nudge: String? = nil) {
@@ -451,8 +412,6 @@ final class AppStore: ObservableObject {
             navigationManager.stopNavigation(notifyWatch: false)
         case .alarmSyncAck(let ack):
             silentAlarmManager.handleWatchAck(ack)
-        case .watchHeartbeat:
-            watchGuardManager.recordWatchHeartbeat()
         case .navigationUpdate, .syncSummary, .phoneNudge, .alarmSync, .testWatchVibration:
             break
         }
@@ -475,12 +434,6 @@ final class AppStore: ObservableObject {
                 recordsSegment = .sleep
             } else {
                 recordsSegment = .workouts
-            }
-        }
-        if let wSegIdx = args.firstIndex(of: "-ClearPulseWatchSegment"), wSegIdx + 1 < args.count {
-            switch args[wSegIdx + 1] {
-            case "alarm": watchHubSegment = .alarm
-            default: watchHubSegment = .locator
             }
         }
         if args.contains("-ClearPulseOpenGuided") {

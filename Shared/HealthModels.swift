@@ -1223,7 +1223,6 @@ public enum WatchBridgeMessage: Codable, Hashable, Sendable {
     case alarmSync([SilentWatchAlarm])
     case alarmSyncAck(WatchAlarmSyncAck)
     case testWatchVibration
-    case watchHeartbeat(Date)
     case phoneNudge(String)
     case ping(Date)
 

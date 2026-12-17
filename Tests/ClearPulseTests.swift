@@ -261,33 +261,6 @@ final class ClearPulseTests: XCTestCase {
         XCTAssertEqual(restored.routePoints.count, 2)
     }
 
-    func testPrecisionPreDisconnectFixSelection() {
-        let dropTime = Date()
-        let samples = [
-            PrecisionFixSample(timestamp: dropTime.addingTimeInterval(-25), latitude: 31.20, longitude: 121.40, horizontalAccuracy: 5.0),
-            PrecisionFixSample(timestamp: dropTime.addingTimeInterval(-3.0), latitude: 31.2361, longitude: 121.4790, horizontalAccuracy: 18.0),
-            PrecisionFixSample(timestamp: dropTime.addingTimeInterval(-0.9), latitude: 31.2368, longitude: 121.4795, horizontalAccuracy: 3.6, altitude: 16.0, floorLevel: 3),
-            PrecisionFixSample(timestamp: dropTime.addingTimeInterval(-0.2), latitude: 31.2370, longitude: 121.4799, horizontalAccuracy: 22.0)
-        ]
-
-        let best = PrecisionFixSample.selectBestPreDisconnect(from: samples, disconnectTime: dropTime)
-        XCTAssertNotNil(best)
-        XCTAssertEqual(best?.horizontalAccuracy ?? 99, 3.6, accuracy: 0.01)
-        XCTAssertEqual(best?.floorLevel, 3)
-
-        let pin = WatchDisconnectPin(
-            disconnectedAt: dropTime,
-            locationCapturedAt: best!.timestamp,
-            latitude: best!.latitude,
-            longitude: best!.longitude,
-            horizontalAccuracyMeters: best!.horizontalAccuracy,
-            floorLevel: best!.floorLevel
-        )
-        XCTAssertTrue(pin.precisionBadge.contains("极精准"))
-        XCTAssertEqual(pin.floorLabel, "3 楼")
-        XCTAssertTrue(pin.captureTimingLabel.contains("断连前"))
-    }
-
     func testSilentWatchAlarmNextFireDateAndAckRoundTrip() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!

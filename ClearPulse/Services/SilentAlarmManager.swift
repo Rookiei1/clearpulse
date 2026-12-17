@@ -1,16 +1,15 @@
 import Foundation
+import UIKit
 import UserNotifications
 
-/// Manages one-tap silent vibration-only alarms created on iPhone and pushed to Apple Watch.
-/// Uses the bundled pure-silence `silent_haptic.wav` trigger so Apple Watch vibrates cleanly
-/// on wrist with zero audible sound even if Watch Silent Mode was accidentally left off.
+/// Manages minimalist multiple silent vibration-only alarms pushed from iPhone to Apple Watch.
 @MainActor
 final class SilentAlarmManager: NSObject, ObservableObject {
     @Published private(set) var alarms: [SilentWatchAlarm] = []
     @Published private(set) var watchSyncedAlarmIds: Set<UUID> = []
     @Published private(set) var watchNotificationsAuthorized: Bool = false
     @Published private(set) var phoneNotificationsAuthorized: Bool = false
-    @Published private(set) var lastSyncNote: String = "一键添加，手表仅震动叫醒、绝不响铃"
+    @Published var transientToast: String?
 
     var onAlarmsChanged: (([SilentWatchAlarm]) -> Void)?
     var onPushAlarmsToWatch: (([SilentWatchAlarm]) -> Void)?
@@ -20,9 +19,12 @@ final class SilentAlarmManager: NSObject, ObservableObject {
     static let dismissActionIdentifier = "CLEARPULSE_ALARM_DISMISS"
     static let snoozeActionIdentifier = "CLEARPULSE_ALARM_SNOOZE"
     private static let phonePrefix = "clearpulse.phone.silentalarm."
+    private var toastTask: Task<Void, Never>?
 
     override init() {
         super.init()
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
         registerCategories()
         Task { await refreshAuthorizationStatus() }
     }
@@ -35,26 +37,12 @@ final class SilentAlarmManager: NSObject, ObservableObject {
     func loadDemoAlarmsIfEmpty() {
         guard alarms.isEmpty else { return }
         alarms = [
-            SilentWatchAlarm(
-                hour: 7,
-                minute: 30,
-                label: "静音震动起床",
-                isEnabled: true,
-                repeatRule: .weekdays,
-                intensity: .standard
-            ),
-            SilentWatchAlarm(
-                hour: 13,
-                minute: 20,
-                label: "午休震动叫醒",
-                isEnabled: true,
-                repeatRule: .once,
-                intensity: .gentle
-            )
+            SilentWatchAlarm(hour: 7, minute: 30, label: "震动定时", isEnabled: true, repeatRule: .weekdays, intensity: .standard),
+            SilentWatchAlarm(hour: 13, minute: 20, label: "震动定时", isEnabled: true, repeatRule: .once, intensity: .standard),
+            SilentWatchAlarm(hour: 22, minute: 30, label: "震动定时", isEnabled: false, repeatRule: .daily, intensity: .standard)
         ]
-        watchSyncedAlarmIds = Set(alarms.map(\.id))
+        watchSyncedAlarmIds = Set(alarms.filter(\.isEnabled).map(\.id))
         watchNotificationsAuthorized = true
-        lastSyncNote = "已同步至 Apple Watch · 纯震动不响铃"
     }
 
     func requestNotificationPermission() {
@@ -74,38 +62,49 @@ final class SilentAlarmManager: NSObject, ObservableObject {
     }
 
     @discardableResult
-    func addQuickRelativeAlarm(minutesFromNow: Int, label: String, intensity: AlarmVibrationIntensity = .standard) -> SilentWatchAlarm {
+    func addQuickRelativeAlarm(minutesFromNow: Int) -> SilentWatchAlarm {
         let target = Date().addingTimeInterval(TimeInterval(max(1, minutesFromNow) * 60))
         let comps = Calendar.current.dateComponents([.hour, .minute], from: target)
         let alarm = SilentWatchAlarm(
             hour: comps.hour ?? 7,
             minute: comps.minute ?? 30,
-            label: label,
+            label: "震动定时",
             isEnabled: true,
             repeatRule: .once,
-            intensity: intensity,
+            intensity: .standard,
             oneShotTargetDate: target
         )
+        showToast("已定 \(alarm.timeString)")
         return commitNewAlarm(alarm)
     }
 
     @discardableResult
-    func addFixedTimeAlarm(
-        hour: Int,
-        minute: Int,
-        label: String,
-        repeatRule: AlarmRepeatRule,
-        intensity: AlarmVibrationIntensity
-    ) -> SilentWatchAlarm {
+    func addFixedTimeAlarm(hour: Int, minute: Int, repeatRule: AlarmRepeatRule) -> SilentWatchAlarm {
         let alarm = SilentWatchAlarm(
             hour: hour,
             minute: minute,
-            label: label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "静音震动闹钟" : label,
+            label: "震动定时",
             isEnabled: true,
             repeatRule: repeatRule,
-            intensity: intensity
+            intensity: .standard
         )
+        showToast("已定 \(alarm.timeString)")
         return commitNewAlarm(alarm)
+    }
+
+    func updateAlarm(id: UUID, hour: Int, minute: Int, repeatRule: AlarmRepeatRule) {
+        guard let idx = alarms.firstIndex(where: { $0.id == id }) else { return }
+        alarms[idx].hour = hour
+        alarms[idx].minute = minute
+        alarms[idx].repeatRule = repeatRule
+        alarms[idx].isEnabled = true
+        alarms[idx].oneShotTargetDate = nil
+        alarms.sort { ($0.hour * 60 + $0.minute) < ($1.hour * 60 + $1.minute) }
+        watchSyncedAlarmIds.remove(id)
+        onAlarmsChanged?(alarms)
+        onPushAlarmsToWatch?(alarms)
+        reschedulePhoneFallbacks()
+        showToast("已更新 \(String(format: "%02d:%02d", hour, minute))")
     }
 
     private func commitNewAlarm(_ alarm: SilentWatchAlarm) -> SilentWatchAlarm {
@@ -115,7 +114,6 @@ final class SilentAlarmManager: NSObject, ObservableObject {
         onAlarmsChanged?(alarms)
         onPushAlarmsToWatch?(alarms)
         reschedulePhoneFallbacks()
-        lastSyncNote = "已推送 \(alarm.timeString) 纯震动闹钟至手表"
         return alarm
     }
 
@@ -123,7 +121,6 @@ final class SilentAlarmManager: NSObject, ObservableObject {
         guard let idx = alarms.firstIndex(where: { $0.id == id }) else { return }
         alarms[idx].isEnabled.toggle()
         if alarms[idx].isEnabled && alarms[idx].repeatRule == .once {
-            // Recompute next future target date
             alarms[idx].oneShotTargetDate = nil
             alarms[idx].oneShotTargetDate = alarms[idx].nextFireDate(after: Date())
         }
@@ -131,7 +128,6 @@ final class SilentAlarmManager: NSObject, ObservableObject {
         onAlarmsChanged?(alarms)
         onPushAlarmsToWatch?(alarms)
         reschedulePhoneFallbacks()
-        lastSyncNote = alarms[idx].isEnabled ? "已开启并同步至手表" : "已关闭并取消手表震动"
     }
 
     func deleteAlarm(id: UUID) {
@@ -140,34 +136,67 @@ final class SilentAlarmManager: NSObject, ObservableObject {
         onAlarmsChanged?(alarms)
         onPushAlarmsToWatch?(alarms)
         reschedulePhoneFallbacks()
-        lastSyncNote = "已删除并同步取消手表震动"
     }
 
-    func testWatchVibrationNow() {
+    /// Triggers real vibration feedback:
+    /// - If Apple Watch app is currently open (`watchReachable`), sends immediate Taptic Engine pulse to Watch.
+    /// - Otherwise schedules a 4-second local silent-haptic alert so locking the iPhone delivers a real wrist buzz on Apple Watch!
+    func testVibration(watchReachable: Bool) {
+        let feedback = UINotificationFeedbackGenerator()
+        feedback.notificationOccurred(.success)
         onTestWatchVibration?()
-        lastSyncNote = "已发送手表试震指令（静音仅震动）"
+
+        if watchReachable {
+            showToast("手表正在震动")
+            return
+        }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let center = UNUserNotificationCenter.current()
+            let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+            self.phoneNotificationsAuthorized = granted
+            guard granted else {
+                self.showToast("请先允许通知权限")
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "⏰ 震动测试"
+            content.body = "Apple Watch 纯震动提醒"
+            content.sound = UNNotificationSound(named: UNNotificationSoundName("silent_haptic.wav"))
+            content.interruptionLevel = .timeSensitive
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 4, repeats: false)
+            let req = UNNotificationRequest(identifier: "clearpulse.phone.testvibe", content: content, trigger: trigger)
+            try? await center.add(req)
+            self.showToast("4秒后震动 · 请现在锁屏感受手表震动")
+        }
     }
 
     func handleWatchAck(_ ack: WatchAlarmSyncAck) {
         watchSyncedAlarmIds = Set(ack.syncedAlarmIds)
         watchNotificationsAuthorized = ack.watchNotificationsAuthorized
-        // Cancel iPhone fallback mirrors for alarms confirmed scheduled natively on Watch so it never double-buzzes
         reschedulePhoneFallbacks()
-        if ack.watchNotificationsAuthorized {
-            lastSyncNote = "手表已就绪 · \(ack.syncedAlarmIds.count) 个纯震动闹钟独立生效"
-        } else {
-            lastSyncNote = "请在手表上允许「清律」通知以启用独立震动"
-        }
     }
 
     func isWatchConfirmed(_ alarm: SilentWatchAlarm) -> Bool {
         watchSyncedAlarmIds.contains(alarm.id) && watchNotificationsAuthorized
     }
 
+    private func showToast(_ text: String) {
+        toastTask?.cancel()
+        transientToast = text
+        toastTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            if !Task.isCancelled, self?.transientToast == text {
+                self?.transientToast = nil
+            }
+        }
+    }
+
     private func registerCategories() {
         let dismiss = UNNotificationAction(
             identifier: Self.dismissActionIdentifier,
-            title: "我醒了（停止震动）",
+            title: "关闭",
             options: [.destructive]
         )
         let snooze = UNNotificationAction(
@@ -185,7 +214,7 @@ final class SilentAlarmManager: NSObject, ObservableObject {
     }
 
     /// Schedules silent-haptic fallback notifications on iPhone ONLY for enabled alarms not yet acknowledged by Watch.
-    /// When iPhone is locked and user wears Apple Watch, iOS mirrors these silent-haptic alerts directly to the Watch wrist.
+    /// When iPhone is locked while wearing Apple Watch, iOS mirrors these directly to the Watch wrist.
     private func reschedulePhoneFallbacks() {
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -198,7 +227,6 @@ final class SilentAlarmManager: NSObject, ObservableObject {
             let now = Date()
             var scheduledCount = 0
             for alarm in self.alarms where alarm.isEnabled {
-                // If Watch natively scheduled & acknowledged it, skip phone duplicate!
                 if self.isWatchConfirmed(alarm) { continue }
                 guard let fireDate = alarm.nextFireDate(after: now) else { continue }
                 let waves = min(alarm.intensity.burstCount, 4)
@@ -207,10 +235,8 @@ final class SilentAlarmManager: NSObject, ObservableObject {
                     let triggerDate = fireDate.addingTimeInterval(TimeInterval(wave * alarm.intensity.intervalSeconds))
                     guard triggerDate > now else { continue }
                     let content = UNMutableNotificationContent()
-                    content.title = "⏰ \(alarm.label)（纯震动）"
-                    content.body = wave == 0
-                        ? "\(alarm.timeString) · 手表静音震动叫醒"
-                        : "\(alarm.timeString) · 第 \(wave + 1)/\(waves) 波震动提醒"
+                    content.title = "⏰ \(alarm.timeString)"
+                    content.body = "震动定时"
                     content.sound = UNNotificationSound(named: UNNotificationSoundName("silent_haptic.wav"))
                     content.categoryIdentifier = Self.categoryIdentifier
                     content.interruptionLevel = .timeSensitive
@@ -224,5 +250,14 @@ final class SilentAlarmManager: NSObject, ObservableObject {
                 }
             }
         }
+    }
+}
+
+extension SilentAlarmManager: UNUserNotificationCenterDelegate {
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
     }
 }
