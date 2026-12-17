@@ -47,5 +47,10 @@
 
 ## 已验证运行记录（2026-12-17）
 
-- **双端编译、单元测试与模拟器截图 (`Test`)**：`https://github.com/Rookiei1/clearpulse/actions/runs/49918866543`（提交 `7bfd23e`，`macos-26` / Xcode 26.6，iOS 26.5 SDK & watchOS 26.5 SDK：`ClearPulseWatch` 0 错误编译通过、`ClearPulseTests` 7 项单元测试 0 失败、生成 5 张高清模拟器页面截图并通过视觉验收）
-- **TestFlight 签名上传 (`TestFlight`)**：待配置仓库 7 项 Secrets 及 App Store Connect 应用记录后执行 `diagnose` → `bootstrap` → `release`。
+- **初版双端编译、单元测试与模拟器截图 (`Test`)**：`https://github.com/Rookiei1/clearpulse/actions/runs/49918866543`（提交 `7bfd23e`，`macos-26` / Xcode 26.6，7 项单元测试 0 失败，5 张截图通过验收）
+- **TestFlight 正式签名、双目标 HealthKit 校验、上传与 Apple 处理完成 (`1.0.0 (1029)`)**：
+  - 发布通道：复用账号既有已配齐 Secrets 与 App Store Connect 应用记录 `6821903104`（`Rookiei1/daily-health` 分支 `main`，提交 `432600b`，旧版已保留备份 tag `backup/v0.1.0-before-clearpulse`；未新建或撤销共享证书 `WUS3HDT696`，只读复用 `signing-assets-v2`）
+  - 签名目标：`com.rookiei1.dailyhealth`（iPhone，HealthKit + background-delivery）+ `com.rookiei1.dailyhealth.watchkitapp`（Apple Watch SE 2，已自动开启 HealthKit 能力以支持俯卧撑/深蹲实时心率采样），桌面显示名均为「清律」
+  - 成功运行记录：`https://github.com/Rookiei1/daily-health/actions/runs/50005882631`（耗时 5m59s；双目标 Profile、Archive 与导出 IPA 均通过 `verify_app_tree.py` / `verify_signing.py` 校验；Apple 已完成 `1.0.0 - 1029` 构建处理）
+  - 状态说明：此为 TestFlight 内部测试版，非 App Store 正式上架；待你在真实 iPhone 17 + Apple Watch SE 2 上完成实机运动、心率与导航同步测试。
+  - 下次发布入口：`Rookiei1/daily-health` → `Actions → Daily Health - signed archive and TestFlight → Run workflow`（保留 Secrets：`APPLE_TEAM_ID`、`APP_STORE_CONNECT_KEY_ID`、`APP_STORE_CONNECT_ISSUER_ID`、`APP_STORE_CONNECT_PRIVATE_KEY`、`MATCH_PASSWORD_NEXT`、`P12_PASSWORD`、`SIGNING_STORE_PASSWORD` 与签名分支 `signing-assets-v2`）。
