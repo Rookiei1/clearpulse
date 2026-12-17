@@ -1194,7 +1194,8 @@ public struct WatchNavigationPayload: Codable, Hashable, Sendable {
             let rounded = Int((m / 10.0).rounded()) * 10
             return "\(max(10, rounded)) 米"
         }
-        return String(format: "%.1f 公里", m / 1000.0)
+        let kmRounded = (m / 100.0).rounded() / 10.0
+        return String(format: "%.1f 公里", kmRounded)
     }
 
     public static func formatETA(_ seconds: Double) -> String {
