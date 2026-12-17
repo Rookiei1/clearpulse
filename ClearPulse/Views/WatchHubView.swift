@@ -485,7 +485,7 @@ private struct PhonePetSection: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     petActionTile(
                         title: "喂\(pet.species.favoriteFoodLabel)",
-                        subtitle: "咀嚼动画 · +26饱食",
+                        subtitle: "咀嚼 · +26饱食",
                         icon: pet.species.foodSymbol,
                         tint: ClearTheme.amber
                     ) {
@@ -494,7 +494,7 @@ private struct PhonePetSection: View {
 
                     petActionTile(
                         title: "摸摸头",
-                        subtitle: "冒爱心 · +18开心",
+                        subtitle: "爱心 · +18开心",
                         icon: "heart.fill",
                         tint: ClearTheme.heart
                     ) {
@@ -503,7 +503,7 @@ private struct PhonePetSection: View {
 
                     petActionTile(
                         title: "丢球玩耍",
-                        subtitle: "跳跃追球 · +24开心",
+                        subtitle: "追球 · +24开心",
                         icon: "tennisball.fill",
                         tint: ClearTheme.activity
                     ) {
@@ -512,7 +512,7 @@ private struct PhonePetSection: View {
 
                     petActionTile(
                         title: pet.isSleeping ? "唤醒小宠" : "哄它睡觉",
-                        subtitle: pet.isSleeping ? "伸懒腰起床" : "月光Zzz · 恢复活力",
+                        subtitle: pet.isSleeping ? "起床精神满满" : "月光 · 恢复活力",
                         icon: pet.isSleeping ? "sun.max.fill" : "moon.zzz.fill",
                         tint: ClearTheme.sleep
                     ) {
@@ -654,7 +654,7 @@ private struct PhoneAlarmSection: View {
                     .datePickerStyle(.wheel)
                     .labelsHidden()
                     .frame(maxWidth: .infinity)
-                    .frame(height: 112)
+                    .frame(height: 136)
                     .clipped()
 
                 // Repeat & intensity selectors
