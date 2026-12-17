@@ -17,6 +17,12 @@ struct RootTabView: View {
                 }
                 .tag(RootTab.records)
 
+            NavigationTabView(nav: store.navigationManager)
+                .tabItem {
+                    Label("导航", systemImage: "location.north.line")
+                }
+                .tag(RootTab.navigation)
+
             AnalyticsView()
                 .tabItem {
                     Label("分析", systemImage: "chart.xyaxis.line")
@@ -33,8 +39,11 @@ struct RootTabView: View {
                 .environmentObject(store)
         }
         .sheet(isPresented: $store.showingGuidedRecorder) {
-            GuidedWorkoutRecorderView(initialMode: store.initialGuidedMode)
-                .environmentObject(store)
+            GuidedWorkoutRecorderView(
+                initialMode: store.initialGuidedMode,
+                autoStart: store.autoStartGuidedRecorder
+            )
+            .environmentObject(store)
         }
         .sheet(item: $store.selectedWorkoutForSheet) { workout in
             NavigationStack {

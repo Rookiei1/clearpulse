@@ -199,8 +199,38 @@ struct GuidedSessionDetailView: View {
                             statBox("有效时长", DateKeyFormatter.formatDurationSeconds(session.totalSetDurationSeconds), ClearTheme.activity)
                             statBox("最长单组", DateKeyFormatter.formatDurationSeconds(session.sets.map(\.durationSeconds).max() ?? 0), ClearTheme.sleep)
                         }
-                        statBox("完成组数", "\(session.totalSets) 组", ClearTheme.inkPrimary)
-                        statBox("估算消耗", "\(Int(session.estimatedKcal.rounded())) 千卡", ClearTheme.heart)
+                        statBox("总用时", DateKeyFormatter.formatDurationSeconds(session.durationSeconds), ClearTheme.inkPrimary)
+                        statBox("活动消耗", "\(Int(session.estimatedKcal.rounded())) 千卡", ClearTheme.heart)
+                        if let avgHR = session.averageHeartRate {
+                            statBox("平均心率", "\(Int(avgHR.rounded())) bpm", ClearTheme.heart)
+                        }
+                        if let rpm = session.repsPerMinute {
+                            statBox("平均节奏", "\(Int(rpm.rounded())) 次/分", ClearTheme.activity)
+                        } else if let maxHR = session.maxHeartRate {
+                            statBox("最高心率", "\(Int(maxHR.rounded())) bpm", ClearTheme.heart)
+                        }
+                    }
+                }
+
+                if !session.heartRateSeries.isEmpty {
+                    ClearCard {
+                        VStack(alignment: .leading, spacing: 12) {
+                            SectionHeaderLabel(
+                                title: "训练心率曲线",
+                                trailing: session.maxHeartRate.map { "峰值 \(Int($0.rounded())) bpm" }
+                            )
+                            Chart(session.heartRateSeries) { point in
+                                LineMark(
+                                    x: .value("分钟", point.offsetSeconds / 60.0),
+                                    y: .value("心率", point.bpm)
+                                )
+                                .interpolationMethod(.catmullRom)
+                                .foregroundStyle(ClearTheme.heart)
+                                .lineStyle(StrokeStyle(lineWidth: 2))
+                            }
+                            .chartYScale(domain: .automatic(includesZero: false))
+                            .frame(height: 130)
+                        }
                     }
                 }
 

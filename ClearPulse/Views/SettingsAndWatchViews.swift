@@ -167,7 +167,7 @@ struct WatchSyncSheetView: View {
                     ClearCard {
                         VStack(alignment: .leading, spacing: 10) {
                             SectionHeaderLabel(title: "双端互通说明")
-                            Text("1. 在 Apple Watch SE 2 打开「清律」，可抬腕查看今日节律、睡眠与恢复摘要。\n2. 在手表上直接开始「俯卧撑 / 深蹲」按组计次，实时同步至本机并计入数据分析。\n3. 在手表上轻点体感状态或 +1 杯饮水，手机端立即更新。")
+                            Text("1. 在 Apple Watch SE 2 打开「清律」，抬腕查看今日节律、睡眠与恢复摘要。\n2. 在手机或手表上启动「俯卧撑 / 深蹲」开始运动，自动计时、记录实时心率、消耗与次数，并双端实时联动。\n3. 在手机「导航」页搜索目的地开始导航，手表自动切换大号转向箭头，并可一键切换实时地图路径。")
                                 .font(.system(size: 13))
                                 .foregroundStyle(ClearTheme.inkSecondary)
                                 .lineSpacing(4)

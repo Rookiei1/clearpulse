@@ -3,6 +3,8 @@ import SwiftUI
 struct WatchRootView: View {
     @ObservedObject var sessionManager: WatchSessionManager
     @State private var activeMode: ExerciseMode?
+    @State private var autoStartActiveMode: Bool = false
+    @State private var selectedPage: Int = 0
 
     private let mint = Color(red: 0.10, green: 0.78, blue: 0.70)
     private let indigo = Color(red: 0.45, green: 0.54, blue: 0.98)
@@ -10,10 +12,11 @@ struct WatchRootView: View {
 
     var body: some View {
         NavigationStack {
-            TabView {
-                todaySummaryPage
-                quickExercisePage
-                sleepAndInteractPage
+            TabView(selection: $selectedPage) {
+                todaySummaryPage.tag(0)
+                quickExercisePage.tag(1)
+                WatchNavigationView(sessionManager: sessionManager).tag(2)
+                sleepAndInteractPage.tag(3)
             }
             .tabViewStyle(.verticalPage)
             .overlay(alignment: .top) {
@@ -28,7 +31,23 @@ struct WatchRootView: View {
                 }
             }
             .sheet(item: $activeMode) { mode in
-                WatchWorkoutSessionView(mode: mode, sessionManager: sessionManager)
+                WatchWorkoutSessionView(
+                    mode: mode,
+                    autoStart: autoStartActiveMode,
+                    sessionManager: sessionManager
+                )
+            }
+            .onChange(of: sessionManager.pendingRemoteWorkoutMode) { _, mode in
+                if let mode {
+                    autoStartActiveMode = true
+                    activeMode = mode
+                    sessionManager.pendingRemoteWorkoutMode = nil
+                }
+            }
+            .onChange(of: sessionManager.activeNavigation?.isActive) { _, isActive in
+                if isActive == true {
+                    selectedPage = 2
+                }
             }
         }
     }
@@ -151,6 +170,7 @@ struct WatchRootView: View {
 
                 ForEach([ExerciseMode.plank, .pullUps, .crunches, .jumpRope, .hiit]) { mode in
                     Button {
+                        autoStartActiveMode = false
                         activeMode = mode
                     } label: {
                         HStack {
@@ -174,6 +194,7 @@ struct WatchRootView: View {
 
     private func watchModeButton(mode: ExerciseMode, detail: String, tint: Color) -> some View {
         Button {
+            autoStartActiveMode = false
             activeMode = mode
         } label: {
             HStack(spacing: 10) {

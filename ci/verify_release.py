@@ -40,7 +40,7 @@ def read_signed_entitlements(app):
     return entitlements
 
 
-def verify_single_target(app, bundle_id, team_id, version, build_number, expected_platform, expected_dt_platform, require_healthkit, label):
+def verify_single_target(app, bundle_id, team_id, version, build_number, expected_platform, expected_dt_platform, require_healthkit, require_background_delivery, label):
     info = plistlib.loads((app / "Info.plist").read_bytes())
     expected = {
         "CFBundleIdentifier": bundle_id,
@@ -65,6 +65,10 @@ def verify_single_target(app, bundle_id, team_id, version, build_number, expecte
         for purpose_key in ("NSHealthShareUsageDescription", "NSHealthUpdateUsageDescription"):
             val = info.get(purpose_key)
             require(isinstance(val, str) and bool(val.strip()), f"{label} ({bundle_id}): missing {purpose_key}")
+
+    if bundle_id == IOS_BUNDLE_ID:
+        loc_val = info.get("NSLocationWhenInUseUsageDescription")
+        require(isinstance(loc_val, str) and bool(loc_val.strip()), f"{label} ({bundle_id}): missing NSLocationWhenInUseUsageDescription")
 
     command("/usr/bin/codesign", "--verify", "--deep", "--strict", "--verbose=2", str(app))
 
@@ -121,10 +125,11 @@ def verify_single_target(app, bundle_id, team_id, version, build_number, expecte
             and signed_entitlements.get("com.apple.developer.healthkit") is True,
             f"{label} ({bundle_id}): HealthKit entitlement missing",
         )
-        require(
-            signed_entitlements.get("com.apple.developer.healthkit.background-delivery") is True,
-            f"{label} ({bundle_id}): HealthKit background-delivery entitlement missing",
-        )
+        if require_background_delivery:
+            require(
+                signed_entitlements.get("com.apple.developer.healthkit.background-delivery") is True,
+                f"{label} ({bundle_id}): HealthKit background-delivery entitlement missing",
+            )
 
     require(
         set(signed_entitlements) <= permitted,
@@ -168,12 +173,12 @@ def verify_tree(root, team_id, version, build_number, label):
     verify_single_target(
         iphone_app, IOS_BUNDLE_ID, team_id, version, build_number,
         expected_platform="iPhoneOS", expected_dt_platform="iphoneos",
-        require_healthkit=True, label=label,
+        require_healthkit=True, require_background_delivery=True, label=label,
     )
     verify_single_target(
         watch_app, WATCH_BUNDLE_ID, team_id, version, build_number,
         expected_platform="WatchOS", expected_dt_platform="watchos",
-        require_healthkit=False, label=label,
+        require_healthkit=True, require_background_delivery=False, label=label,
     )
     print(f"{label}: iPhone + companion Watch signatures, HealthKit, profiles, and {version} ({build_number}) passed.")
 

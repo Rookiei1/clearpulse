@@ -24,10 +24,18 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSHealthShareUsageDescription</key>
+	<string>清律手表端在您启动俯卧撑、深蹲等运动模式时读取实时心率与活动能量数据，并同步至 iPhone 展示。</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>清律手表端在您主动启动并完成俯卧撑、深蹲等运动模式时，将本次体能训练时长与消耗写入 Apple Health。</string>
 	<key>NSMotionUsageDescription</key>
-	<string>当您在手表上手动开启深蹲「体感计次」辅助开关时，清律使用运动传感器辅助识别深蹲起伏次数。</string>
+	<string>当您在手表上开启深蹲或俯卧撑「自动体感计次」时，清律使用运动传感器辅助识别动作次数。</string>
 	<key>WKApplication</key>
 	<true/>
+	<key>WKBackgroundModes</key>
+	<array>
+		<string>workout-processing</string>
+	</array>
 	<key>WKCompanionAppBundleIdentifier</key>
 	<string>com.rookiei1.clearpulse</string>
 	<key>WKRunsIndependentlyOfCompanionApp</key>

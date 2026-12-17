@@ -327,8 +327,31 @@ public enum ExerciseMode: String, Codable, Hashable, CaseIterable, Identifiable,
     }
 
     public var supportsMotionAssist: Bool {
-        self == .squats
+        self == .squats || self == .pushUps
     }
+
+    public var supportsProximityAssist: Bool {
+        self == .pushUps
+    }
+
+    #if canImport(HealthKit)
+    public var hkActivityType: HKWorkoutActivityType {
+        switch self {
+        case .pushUps, .squats, .pullUps, .crunches, .plank, .strengthCircuit:
+            return .functionalStrengthTraining
+        case .jumpRope:
+            return .jumpRope
+        case .outdoorRun, .indoorRun:
+            return .running
+        case .walking:
+            return .walking
+        case .cycling:
+            return .cycling
+        case .hiit:
+            return .highIntensityIntervalTraining
+        }
+    }
+    #endif
 
     public var supportsLoadKg: Bool {
         self == .squats || self == .pushUps || self == .pullUps || self == .strengthCircuit
@@ -422,6 +445,9 @@ public struct GuidedWorkoutSession: Identifiable, Codable, Hashable, Sendable {
     public let durationSeconds: Double
     public let sets: [ExerciseSetRecord]
     public let estimatedKcal: Double
+    public let averageHeartRate: Double?
+    public let maxHeartRate: Double?
+    public let heartRateSeries: [HeartRatePoint]
     public let sourceDevice: WorkoutSourceDevice
     public let note: String?
 
@@ -433,6 +459,9 @@ public struct GuidedWorkoutSession: Identifiable, Codable, Hashable, Sendable {
         durationSeconds: Double,
         sets: [ExerciseSetRecord],
         estimatedKcal: Double? = nil,
+        averageHeartRate: Double? = nil,
+        maxHeartRate: Double? = nil,
+        heartRateSeries: [HeartRatePoint] = [],
         sourceDevice: WorkoutSourceDevice,
         note: String? = nil
     ) {
@@ -446,6 +475,9 @@ public struct GuidedWorkoutSession: Identifiable, Codable, Hashable, Sendable {
         let weights = sets.compactMap(\.weightKg)
         let avgWeight = weights.isEmpty ? nil : weights.reduce(0, +) / Double(weights.count)
         self.estimatedKcal = estimatedKcal ?? mode.estimatedKcal(totalReps: reps, durationSeconds: durationSeconds, averageWeightKg: avgWeight)
+        self.averageHeartRate = averageHeartRate
+        self.maxHeartRate = maxHeartRate
+        self.heartRateSeries = heartRateSeries
         self.sourceDevice = sourceDevice
         self.note = note
     }
@@ -454,6 +486,10 @@ public struct GuidedWorkoutSession: Identifiable, Codable, Hashable, Sendable {
     public var totalSets: Int { sets.count }
     public var bestSetReps: Int { sets.map(\.reps).max() ?? 0 }
     public var totalSetDurationSeconds: Double { sets.reduce(0) { $0 + $1.durationSeconds } }
+    public var repsPerMinute: Double? {
+        guard mode.trackingStyle == .reps, totalReps > 0, durationSeconds >= 10 else { return nil }
+        return Double(totalReps) / (durationSeconds / 60.0)
+    }
 }
 
 /// Real-time workout progress mirrored between Apple Watch and iPhone while exercising.
@@ -462,10 +498,14 @@ public struct LiveWorkoutState: Codable, Hashable, Sendable {
     public let mode: ExerciseMode
     public let sourceDevice: WorkoutSourceDevice
     public let startedAt: Date
+    public let elapsedSeconds: Int
     public let currentSetNumber: Int
     public let currentReps: Int
     public let completedReps: Int
     public let completedSets: Int
+    public let activeKcal: Double
+    public let liveHeartRate: Double?
+    public let isPaused: Bool
     public let isResting: Bool
     public let restRemainingSeconds: Int
     public let updatedAt: Date
@@ -475,10 +515,14 @@ public struct LiveWorkoutState: Codable, Hashable, Sendable {
         mode: ExerciseMode,
         sourceDevice: WorkoutSourceDevice,
         startedAt: Date,
+        elapsedSeconds: Int = 0,
         currentSetNumber: Int,
         currentReps: Int,
         completedReps: Int,
         completedSets: Int,
+        activeKcal: Double = 0,
+        liveHeartRate: Double? = nil,
+        isPaused: Bool = false,
         isResting: Bool,
         restRemainingSeconds: Int,
         updatedAt: Date = Date()
@@ -487,10 +531,14 @@ public struct LiveWorkoutState: Codable, Hashable, Sendable {
         self.mode = mode
         self.sourceDevice = sourceDevice
         self.startedAt = startedAt
+        self.elapsedSeconds = elapsedSeconds
         self.currentSetNumber = currentSetNumber
         self.currentReps = currentReps
         self.completedReps = completedReps
         self.completedSets = completedSets
+        self.activeKcal = activeKcal
+        self.liveHeartRate = liveHeartRate
+        self.isPaused = isPaused
         self.isResting = isResting
         self.restRemainingSeconds = restRemainingSeconds
         self.updatedAt = updatedAt
@@ -1004,14 +1052,173 @@ public struct WatchSyncPayload: Codable, Hashable, Sendable {
     }
 }
 
+// MARK: - Bidirectional Navigation (iPhone GPS -> Apple Watch Arrow & Route Map)
+
+public enum NavigationTravelMode: String, Codable, Hashable, CaseIterable, Sendable {
+    case walking
+    case cycling
+    case driving
+
+    public var displayName: String {
+        switch self {
+        case .walking: return "步行"
+        case .cycling: return "骑行"
+        case .driving: return "驾车"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .walking: return "figure.walk"
+        case .cycling: return "bicycle"
+        case .driving: return "car.fill"
+        }
+    }
+}
+
+public enum NavigationTurnDirection: String, Codable, Hashable, Sendable {
+    case straight
+    case slightLeft
+    case left
+    case sharpLeft
+    case slightRight
+    case right
+    case sharpRight
+    case uTurn
+    case arrive
+
+    public var symbolName: String {
+        switch self {
+        case .straight: return "arrow.up"
+        case .slightLeft: return "arrow.up.left"
+        case .left: return "arrow.turn.up.left"
+        case .sharpLeft: return "arrow.uturn.left"
+        case .slightRight: return "arrow.up.right"
+        case .right: return "arrow.turn.up.right"
+        case .sharpRight: return "arrow.uturn.right"
+        case .uTurn: return "arrow.uturn.down"
+        case .arrive: return "flag.checkered"
+        }
+    }
+
+    public var shortLabel: String {
+        switch self {
+        case .straight: return "直行"
+        case .slightLeft: return "向左前方"
+        case .left: return "左转"
+        case .sharpLeft: return "向左急转"
+        case .slightRight: return "向右前方"
+        case .right: return "右转"
+        case .sharpRight: return "向右急转"
+        case .uTurn: return "掉头"
+        case .arrive: return "到达目的地"
+        }
+    }
+
+    public static func infer(from instruction: String) -> NavigationTurnDirection {
+        let s = instruction.lowercased()
+        if s.contains("到达") || s.contains("destination") || s.contains("arrive") { return .arrive }
+        if s.contains("掉头") || s.contains("u-turn") || s.contains("调头") { return .uTurn }
+        if s.contains("左前方") || s.contains("slight left") || s.contains("稍向左") { return .slightLeft }
+        if s.contains("右前方") || s.contains("slight right") || s.contains("稍向右") { return .slightRight }
+        if s.contains("左") || s.contains("left") { return .left }
+        if s.contains("右") || s.contains("right") { return .right }
+        return .straight
+    }
+}
+
+public struct NavCoord: Codable, Hashable, Sendable {
+    public let lat: Double
+    public let lon: Double
+
+    public init(lat: Double, lon: Double) {
+        self.lat = lat
+        self.lon = lon
+    }
+}
+
+public struct WatchNavigationPayload: Codable, Hashable, Sendable {
+    public let isActive: Bool
+    public let destinationName: String
+    public let travelMode: NavigationTravelMode
+    public let direction: NavigationTurnDirection
+    public let instruction: String
+    public let distanceToNextTurnMeters: Double
+    public let remainingDistanceMeters: Double
+    public let remainingSeconds: Double
+    public let bearingDegrees: Double
+    public let currentLocation: NavCoord?
+    public let destinationLocation: NavCoord?
+    public let routePoints: [NavCoord]
+    public let stepIndex: Int
+    public let totalSteps: Int
+    public let updatedAt: Date
+
+    public init(
+        isActive: Bool,
+        destinationName: String,
+        travelMode: NavigationTravelMode = .walking,
+        direction: NavigationTurnDirection = .straight,
+        instruction: String = "",
+        distanceToNextTurnMeters: Double = 0,
+        remainingDistanceMeters: Double = 0,
+        remainingSeconds: Double = 0,
+        bearingDegrees: Double = 0,
+        currentLocation: NavCoord? = nil,
+        destinationLocation: NavCoord? = nil,
+        routePoints: [NavCoord] = [],
+        stepIndex: Int = 0,
+        totalSteps: Int = 0,
+        updatedAt: Date = Date()
+    ) {
+        self.isActive = isActive
+        self.destinationName = destinationName
+        self.travelMode = travelMode
+        self.direction = direction
+        self.instruction = instruction
+        self.distanceToNextTurnMeters = distanceToNextTurnMeters
+        self.remainingDistanceMeters = remainingDistanceMeters
+        self.remainingSeconds = remainingSeconds
+        self.bearingDegrees = bearingDegrees
+        self.currentLocation = currentLocation
+        self.destinationLocation = destinationLocation
+        self.routePoints = routePoints
+        self.stepIndex = stepIndex
+        self.totalSteps = totalSteps
+        self.updatedAt = updatedAt
+    }
+
+    public static func formatMeters(_ meters: Double) -> String {
+        let m = max(0, meters)
+        if m < 1000 {
+            let rounded = Int((m / 10.0).rounded()) * 10
+            return "\(max(10, rounded)) 米"
+        }
+        return String(format: "%.1f 公里", m / 1000.0)
+    }
+
+    public static func formatETA(_ seconds: Double) -> String {
+        let mins = max(1, Int((seconds / 60.0).rounded()))
+        if mins >= 60 {
+            let h = mins / 60
+            let rem = mins % 60
+            return rem == 0 ? "\(h)小时" : "\(h)小时\(rem)分"
+        }
+        return "\(mins) 分钟"
+    }
+}
+
 public enum WatchBridgeMessage: Codable, Hashable, Sendable {
     case syncSummary(WatchSyncPayload)
     case requestRefresh
     case submitCheckIn(WatchCheckIn)
     case logWaterDelta(Int)
+    case startWorkoutRemote(ExerciseMode)
     case liveWorkoutUpdate(LiveWorkoutState)
     case liveWorkoutEnded(UUID)
     case completedGuidedWorkout(GuidedWorkoutSession)
+    case navigationUpdate(WatchNavigationPayload)
+    case navigationEnded
     case phoneNudge(String)
     case ping(Date)
 

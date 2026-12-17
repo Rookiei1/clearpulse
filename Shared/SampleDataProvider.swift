@@ -324,12 +324,24 @@ public enum SampleDataProvider {
             cursor = cursor.addingTimeInterval(55)
         }
         let totalDur = max(60, cursor.timeIntervalSince(start))
+        var hrPoints: [HeartRatePoint] = []
+        let count = 24
+        for i in 0...count {
+            let t = Double(i) / Double(count)
+            let bpm = (102.0 + 36.0 * sin(t * .pi * 3.0).magnitude + 12.0 * t).rounded()
+            hrPoints.append(HeartRatePoint(offsetSeconds: t * totalDur, bpm: bpm))
+        }
+        let avgHR = (hrPoints.map(\.bpm).reduce(0, +) / Double(hrPoints.count)).rounded()
+        let maxHR = hrPoints.map(\.bpm).max()
         return GuidedWorkoutSession(
             mode: mode,
             startDate: start,
             endDate: cursor,
             durationSeconds: totalDur,
             sets: sets,
+            averageHeartRate: avgHR,
+            maxHeartRate: maxHR,
+            heartRateSeries: hrPoints,
             sourceDevice: source
         )
     }

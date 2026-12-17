@@ -75,6 +75,7 @@ platform :ios do
     watch_bundle = apple_call { Spaceship::ConnectAPI::BundleId.find(WATCH_BUNDLE_ID) }
     app = apple_call { Spaceship::ConnectAPI::App.find(IOS_BUNDLE_ID) }
     has_hk = bundle_has_healthkit?(ios_bundle)
+    watch_has_hk = bundle_has_healthkit?(watch_bundle)
 
     missing = []
     if ios_bundle.nil?
@@ -83,12 +84,14 @@ platform :ios do
       missing << "Developer iPhone App ID #{IOS_BUNDLE_ID} 尚未开启 HealthKit capability。"
     end
     if watch_bundle.nil?
-      missing << "Developer Watch App ID 未注册：#{WATCH_BUNDLE_ID}（基础能力，无需额外勾 HealthKit）。"
+      missing << "Developer Watch App ID 未注册：#{WATCH_BUNDLE_ID}（Capabilities 需勾选 HealthKit 以在手表端实时采集俯卧撑/深蹲心率）。"
+    elsif !watch_has_hk
+      missing << "Developer Watch App ID #{WATCH_BUNDLE_ID} 尚未开启 HealthKit capability。"
     end
     if app.nil?
       missing << "App Store Connect 应用记录未创建。打开 https://appstoreconnect.apple.com/apps → ＋ → New App：平台 iOS；名称 清律 ClearPulse（若重名可用 清律 - 极简运动与睡眠分析）；主要语言 简体中文；Bundle ID #{IOS_BUNDLE_ID}；SKU #{APP_SKU}。"
     end
-    { ios_bundle: ios_bundle, watch_bundle: watch_bundle, has_hk: has_hk, app: app, missing: missing }
+    { ios_bundle: ios_bundle, watch_bundle: watch_bundle, has_hk: has_hk, watch_has_hk: watch_has_hk, app: app, missing: missing }
   end
 
   private_lane :ensure_registration do |options|
@@ -113,8 +116,9 @@ platform :ios do
       append_summary("Enabled HealthKit capability on `#{IOS_BUNDLE_ID}`.")
     end
 
-    if report[:watch_bundle].nil?
-      apple_call do
+    watch_bundle = report[:watch_bundle]
+    if watch_bundle.nil?
+      watch_bundle = apple_call do
         Spaceship::ConnectAPI::BundleId.create(
           name: "ClearPulse Watch",
           platform: "IOS",
@@ -122,6 +126,13 @@ platform :ios do
         )
       end
       append_summary("Created Developer Watch App ID `#{WATCH_BUNDLE_ID}`.")
+    end
+
+    unless bundle_has_healthkit?(watch_bundle)
+      apple_call do
+        watch_bundle.create_capability(healthkit_capability_type)
+      end
+      append_summary("Enabled HealthKit capability on `#{WATCH_BUNDLE_ID}`.")
     end
 
     if report[:app].nil?
@@ -220,7 +231,7 @@ platform :ios do
 
     specs = [
       { bundle: IOS_BUNDLE_ID, filename: "ClearPulse.mobileprovision", target: "ClearPulse", healthkit: true },
-      { bundle: WATCH_BUNDLE_ID, filename: "ClearPulseWatch.mobileprovision", target: "ClearPulseWatch", healthkit: false }
+      { bundle: WATCH_BUNDLE_ID, filename: "ClearPulseWatch.mobileprovision", target: "ClearPulseWatch", healthkit: true }
     ]
 
     results = {}

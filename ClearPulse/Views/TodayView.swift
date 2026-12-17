@@ -127,7 +127,7 @@ struct TodayView: View {
                                 .foregroundStyle(ClearTheme.sleep)
                         }
                     }
-                    Text("第 \(live.currentSetNumber) 组 · 当前 \(live.currentReps) 次 · 累计 \(live.totalRepsSoFar) 次")
+                    Text("第 \(live.currentSetNumber) 组 · 累计 \(live.totalRepsSoFar) 次 · \(DateKeyFormatter.formatDurationSeconds(Double(live.elapsedSeconds)))" + (live.liveHeartRate.map { " · \(Int($0.rounded())) bpm" } ?? ""))
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(ClearTheme.inkSecondary)
                         .monospacedDigit()

@@ -8,9 +8,12 @@ final class WatchSessionManager: NSObject, ObservableObject {
     @Published private(set) var isReachable: Bool = false
     @Published private(set) var lastSyncedAt: Date?
     @Published private(set) var phoneLiveWorkout: LiveWorkoutState?
+    @Published private(set) var activeNavigation: WatchNavigationPayload?
+    @Published var pendingRemoteWorkoutMode: ExerciseMode?
     @Published var bannerMessage: String?
 
     private let cacheKey = "clearpulse_watch_payload_v1"
+    private var lastNavStepIndex: Int = -1
 
     override init() {
         super.init()
@@ -83,6 +86,14 @@ final class WatchSessionManager: NSObject, ObservableObject {
 
     func sendLiveWorkoutEnded(_ id: UUID) {
         send(.liveWorkoutEnded(id))
+    }
+
+    func endNavigationFromWatch() {
+        WKInterfaceDevice.current().play(.click)
+        activeNavigation = nil
+        lastNavStepIndex = -1
+        send(.navigationEnded)
+        showTransientBanner("已同步手机结束导航")
     }
 
     func sendCompletedWorkout(_ sessionRecord: GuidedWorkoutSession) {
@@ -162,6 +173,20 @@ final class WatchSessionManager: NSObject, ObservableObject {
             if phoneLiveWorkout?.sessionId == id {
                 phoneLiveWorkout = nil
             }
+        case .startWorkoutRemote(let mode):
+            WKInterfaceDevice.current().play(.start)
+            pendingRemoteWorkoutMode = mode
+        case .navigationUpdate(let nav):
+            let stepped = (nav.stepIndex != lastNavStepIndex) || (nav.distanceToNextTurnMeters <= 40 && activeNavigation?.distanceToNextTurnMeters ?? 999 > 40)
+            activeNavigation = nav
+            lastNavStepIndex = nav.stepIndex
+            if stepped {
+                WKInterfaceDevice.current().play(.directionUp)
+            }
+        case .navigationEnded:
+            activeNavigation = nil
+            lastNavStepIndex = -1
+            WKInterfaceDevice.current().play(.stop)
         case .ping, .requestRefresh, .submitCheckIn, .logWaterDelta, .completedGuidedWorkout:
             break
         }

@@ -31,6 +31,7 @@ class DualTargetReleaseVerifierTests(unittest.TestCase):
             "CFBundleExecutable": "ClearPulse",
             "NSHealthShareUsageDescription": "Reads Apple Health data locally.",
             "NSHealthUpdateUsageDescription": "Read-only; does not write HealthKit records.",
+            "NSLocationWhenInUseUsageDescription": "Uses location for route navigation synced to Apple Watch.",
         }
         watch_info = {
             "CFBundleIdentifier": verify_release.WATCH_BUNDLE_ID,
@@ -42,6 +43,8 @@ class DualTargetReleaseVerifierTests(unittest.TestCase):
             "CFBundleExecutable": "ClearPulseWatch",
             "WKApplication": True,
             "WKCompanionAppBundleIdentifier": verify_release.IOS_BUNDLE_ID,
+            "NSHealthShareUsageDescription": "Reads live workout heart rate during push-ups and squats.",
+            "NSHealthUpdateUsageDescription": "Saves completed push-up and squat workouts to Apple Health.",
         }
         (self.ios_app / "Info.plist").write_bytes(plistlib.dumps(ios_info))
         (self.ios_app / "ClearPulse").write_bytes(b"ios-bin")
@@ -63,6 +66,7 @@ class DualTargetReleaseVerifierTests(unittest.TestCase):
             "application-identifier": "LOCALTEST1." + verify_release.WATCH_BUNDLE_ID,
             "com.apple.developer.team-identifier": "LOCALTEST1",
             "get-task-allow": False,
+            "com.apple.developer.healthkit": True,
         }
 
     def make_profile(self, entitlements):

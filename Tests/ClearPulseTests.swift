@@ -223,4 +223,41 @@ final class ClearPulseTests: XCTestCase {
         XCTAssertTrue(ds.guidedSessions.contains(where: { $0.mode == .pushUps }))
         XCTAssertTrue(ds.guidedSessions.contains(where: { $0.mode == .squats }))
     }
+
+    func testNavigationDirectionInferenceAndPayloadRoundTrip() {
+        XCTAssertEqual(NavigationTurnDirection.infer(from: "前方 120 米右转进入深南大道"), .right)
+        XCTAssertEqual(NavigationTurnDirection.infer(from: "向左前方进入中山东一路"), .slightLeft)
+        XCTAssertEqual(NavigationTurnDirection.infer(from: "前方路口掉头"), .uTurn)
+        XCTAssertEqual(NavigationTurnDirection.infer(from: "到达目的地"), .arrive)
+        XCTAssertEqual(WatchNavigationPayload.formatMeters(180), "180 米")
+        XCTAssertEqual(WatchNavigationPayload.formatMeters(1450), "1.5 公里")
+        XCTAssertEqual(WatchNavigationPayload.formatETA(900), "15 分钟")
+
+        let navPayload = WatchNavigationPayload(
+            isActive: true,
+            destinationName: "滨江慢跑公园",
+            travelMode: .walking,
+            direction: .right,
+            instruction: "前方 180 米右转",
+            distanceToNextTurnMeters: 180,
+            remainingDistanceMeters: 1350,
+            remainingSeconds: 960,
+            bearingDegrees: 84,
+            currentLocation: NavCoord(lat: 31.2304, lon: 121.4737),
+            destinationLocation: NavCoord(lat: 31.2382, lon: 121.4820),
+            routePoints: [NavCoord(lat: 31.2304, lon: 121.4737), NavCoord(lat: 31.2382, lon: 121.4820)],
+            stepIndex: 0,
+            totalSteps: 3
+        )
+        let msg = WatchBridgeMessage.navigationUpdate(navPayload)
+        guard let dict = msg.encodedDictionary(),
+              let decoded = WatchBridgeMessage.decode(from: dict),
+              case .navigationUpdate(let restored) = decoded else {
+            XCTFail("Navigation payload round-trip failed")
+            return
+        }
+        XCTAssertEqual(restored.destinationName, "滨江慢跑公园")
+        XCTAssertEqual(restored.direction, .right)
+        XCTAssertEqual(restored.routePoints.count, 2)
+    }
 }

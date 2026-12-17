@@ -2,15 +2,16 @@ import CoreMotion
 import Foundation
 import WatchKit
 
-/// Lightweight optional vertical-acceleration rep detector for Squats on Apple Watch SE 2.
-/// Always paired with manual +1 / Crown adjustments so the user stays in full control.
+/// Lightweight optional motion rep detector for Squats (vertical dip/rise) and Push-ups (forearm pitch/accel cycle).
+/// Always paired with manual tap / Digital Crown adjustments so counts stay accurate.
 @MainActor
 final class SquatMotionAssist: ObservableObject {
     @Published private(set) var isActive: Bool = false
 
     private let motionManager = CMMotionManager()
-    private var smoothedVertical: Double = 0
-    private var sawDescentDip: Bool = false
+    private var activeMode: ExerciseMode = .squats
+    private var smoothedSignal: Double = 0
+    private var sawDip: Bool = false
     private var lastRepTime: Date = .distantPast
     private var onRepDetected: (() -> Void)?
 
@@ -18,11 +19,12 @@ final class SquatMotionAssist: ObservableObject {
         motionManager.isDeviceMotionAvailable
     }
 
-    func start(onRepDetected: @escaping () -> Void) {
+    func start(mode: ExerciseMode = .squats, onRepDetected: @escaping () -> Void) {
         guard motionManager.isDeviceMotionAvailable, !isActive else { return }
+        self.activeMode = mode
         self.onRepDetected = onRepDetected
-        self.smoothedVertical = 0
-        self.sawDescentDip = false
+        self.smoothedSignal = 0
+        self.sawDip = false
         self.isActive = true
 
         motionManager.deviceMotionUpdateInterval = 1.0 / 30.0
@@ -31,24 +33,42 @@ final class SquatMotionAssist: ObservableObject {
             let g = motion.gravity
             let a = motion.userAcceleration
             let vertical = -(a.x * g.x + a.y * g.y + a.z * g.z)
+            let pitch = motion.attitude.pitch
             Task { @MainActor [weak self] in
-                self?.processVerticalSample(vertical)
+                self?.processSample(vertical: vertical, pitch: pitch)
             }
         }
     }
 
-    private func processVerticalSample(_ vertical: Double) {
+    private func processSample(vertical: Double, pitch: Double) {
         guard isActive else { return }
-        smoothedVertical = smoothedVertical * 0.72 + vertical * 0.28
         let now = Date()
-        if smoothedVertical < -0.22 {
-            sawDescentDip = true
-        } else if sawDescentDip && smoothedVertical > 0.24 {
-            if now.timeIntervalSince(lastRepTime) >= 0.95 {
-                lastRepTime = now
-                sawDescentDip = false
-                WKInterfaceDevice.current().play(.directionUp)
-                onRepDetected?()
+        if activeMode == .pushUps {
+            // Push-up wrist subtle tilt + vertical compression rhythm
+            let combined = vertical * 0.65 + (pitch * 0.25)
+            smoothedSignal = smoothedSignal * 0.76 + combined * 0.24
+            if smoothedSignal < -0.14 {
+                sawDip = true
+            } else if sawDip && smoothedSignal > 0.14 {
+                if now.timeIntervalSince(lastRepTime) >= 0.85 {
+                    lastRepTime = now
+                    sawDip = false
+                    WKInterfaceDevice.current().play(.directionUp)
+                    onRepDetected?()
+                }
+            }
+        } else {
+            // Squat vertical acceleration wave
+            smoothedSignal = smoothedSignal * 0.72 + vertical * 0.28
+            if smoothedSignal < -0.22 {
+                sawDip = true
+            } else if sawDip && smoothedSignal > 0.24 {
+                if now.timeIntervalSince(lastRepTime) >= 0.95 {
+                    lastRepTime = now
+                    sawDip = false
+                    WKInterfaceDevice.current().play(.directionUp)
+                    onRepDetected?()
+                }
             }
         }
     }
@@ -57,7 +77,7 @@ final class SquatMotionAssist: ObservableObject {
         guard isActive else { return }
         motionManager.stopDeviceMotionUpdates()
         isActive = false
-        sawDescentDip = false
+        sawDip = false
         onRepDetected = nil
     }
 }

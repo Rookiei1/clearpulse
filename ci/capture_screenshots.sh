@@ -63,7 +63,8 @@ capture_screen() {
 capture_screen "01-today.png" -ClearPulseTab today
 capture_screen "02-records-workouts.png" -ClearPulseTab records -ClearPulseRecordsSegment workouts
 capture_screen "03-records-sleep.png" -ClearPulseTab records -ClearPulseRecordsSegment sleep
-capture_screen "04-analytics.png" -ClearPulseTab analytics
-capture_screen "05-guided-pushups.png" -ClearPulseTab today -ClearPulseOpenGuided
+capture_screen "04-navigation.png" -ClearPulseTab navigation -ClearPulseDemoNav
+capture_screen "05-analytics.png" -ClearPulseTab analytics
+capture_screen "06-guided-active.png" -ClearPulseTab today -ClearPulseOpenGuided -ClearPulseGuidedActive
 
 find "$OUT" -name '*.png' -print

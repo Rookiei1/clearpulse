@@ -5,6 +5,7 @@ import SwiftUI
 enum RootTab: String, CaseIterable {
     case today
     case records
+    case navigation
     case analytics
 }
 
@@ -41,10 +42,12 @@ final class AppStore: ObservableObject {
     @Published var showingWatchSheet: Bool = false
     @Published var showingGuidedRecorder: Bool = false
     @Published var initialGuidedMode: ExerciseMode = .pushUps
+    @Published var autoStartGuidedRecorder: Bool = false
     @Published var selectedWorkoutForSheet: WorkoutRecord?
     @Published var selectedGuidedSessionForSheet: GuidedWorkoutSession?
 
     let watchBridge: PhoneWatchBridge
+    let navigationManager: NavigationManager
     private let healthKit = HealthKitManager()
     private let localStore: LocalDataStore
     private var localState: PersistedLocalState
@@ -64,9 +67,16 @@ final class AppStore: ObservableObject {
         self.checkIns = loaded.checkIns.sorted { $0.timestamp > $1.timestamp }
         self.waterCupsToday = loaded.waterByDayKey[DateKeyFormatter.dayKey(for: Date())] ?? 0
         self.watchBridge = PhoneWatchBridge()
+        self.navigationManager = NavigationManager()
 
         watchBridge.onIncomingMessage = { [weak self] message in
             self?.handleWatchMessage(message)
+        }
+        navigationManager.onSyncToWatch = { [weak self] payload in
+            self?.watchBridge.send(.navigationUpdate(payload))
+        }
+        navigationManager.onNavigationEnded = { [weak self] in
+            self?.watchBridge.send(.navigationEnded)
         }
 
         applyLaunchArguments(launchArguments)
@@ -292,9 +302,14 @@ final class AppStore: ObservableObject {
         }
     }
 
-    func openGuidedWorkout(mode: ExerciseMode = .pushUps) {
+    func openGuidedWorkout(mode: ExerciseMode = .pushUps, autoStart: Bool = false) {
         initialGuidedMode = mode
+        autoStartGuidedRecorder = autoStart
         showingGuidedRecorder = true
+    }
+
+    func notifyWatchStartWorkout(_ mode: ExerciseMode) {
+        watchBridge.send(.startWorkoutRemote(mode))
     }
 
     // MARK: - Bidirectional Watch Sync
@@ -373,7 +388,11 @@ final class AppStore: ObservableObject {
             saveGuidedSession(session)
         case .ping:
             syncSummaryToWatch()
-        case .syncSummary, .phoneNudge:
+        case .startWorkoutRemote(let mode):
+            openGuidedWorkout(mode: mode, autoStart: true)
+        case .navigationEnded:
+            navigationManager.stopNavigation(notifyWatch: false)
+        case .navigationUpdate, .syncSummary, .phoneNudge:
             break
         }
     }
@@ -400,6 +419,10 @@ final class AppStore: ObservableObject {
         if args.contains("-ClearPulseOpenGuided") {
             showingGuidedRecorder = true
             initialGuidedMode = .pushUps
+            autoStartGuidedRecorder = args.contains("-ClearPulseGuidedActive")
+        }
+        if args.contains("-ClearPulseDemoNav") {
+            navigationManager.startDemoNavigation(autoBegin: true)
         }
         if args.contains("-ClearPulseOpenSettings") {
             showingSettings = true

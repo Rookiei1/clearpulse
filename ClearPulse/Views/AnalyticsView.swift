@@ -9,7 +9,7 @@ struct AnalyticsView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     headerRow
-                    insightsCard
+                    compactSummaryStrip
                     featuredStrengthCard
                     sleepTrendCard
                     loadAndDistributionCard
@@ -60,38 +60,71 @@ struct AnalyticsView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: - Core Insights (Max 3 calm cards)
+    // MARK: - Crisp 3-Metric Top Strip (Replaces Verbose Multi-Paragraph Insight Cards)
 
-    private var insightsCard: some View {
+    private var compactSummaryStrip: some View {
         let rep = store.report
-        return ClearCard {
-            VStack(alignment: .leading, spacing: 14) {
-                SectionHeaderLabel(title: "核心洞察", trailing: "基于个人 14 天基线")
+        let base = rep.baseline
+        let rhr = store.todayRecovery?.restingHeartRate
+        let rhrDelta: String = {
+            guard let cur = rhr, let b = base.averageRestingHeartRate else { return "静息" }
+            let d = Int((cur - b).rounded())
+            return d == 0 ? "持平基线" : (d > 0 ? "较基线 +\(d)" : "较基线 \(d)")
+        }()
+        let exDelta = Int((rep.weeklyExerciseMinutes - rep.previousWeekExerciseMinutes).rounded())
 
-                VStack(spacing: 12) {
-                    ForEach(rep.insights) { insight in
-                        HStack(alignment: .top, spacing: 12) {
-                            RoundedRectangle(cornerRadius: 2)
-                                .fill(ClearTheme.color(for: insight.tone))
-                                .frame(width: 3.5)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(insight.title)
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(ClearTheme.inkPrimary)
-                                Text(insight.detail)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(ClearTheme.inkSecondary)
-                                    .lineSpacing(3)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(12)
-                        .background(ClearTheme.subtleSurface.opacity(0.62), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                }
-            }
+        return HStack(spacing: 10) {
+            kpiCard(
+                label: "均晚睡眠",
+                value: base.averageSleepMinutes > 0 ? DateKeyFormatter.formatShortHoursMinutes(base.averageSleepMinutes) : "—",
+                sub: rep.sleepDebtHours > 0 ? String(format: "欠睡 %.1fh", rep.sleepDebtHours) : "睡眠充沛",
+                tint: ClearTheme.sleep
+            )
+            kpiCard(
+                label: "静息心率",
+                value: rhr.map { "\(Int($0.rounded()))" } ?? "—",
+                sub: rhrDelta,
+                tint: ClearTheme.heart
+            )
+            kpiCard(
+                label: "本周锻炼",
+                value: "\(Int(rep.weeklyExerciseMinutes.rounded()))分",
+                sub: exDelta >= 0 ? "上周 +\(exDelta)分" : "上周 \(exDelta)分",
+                tint: ClearTheme.activity
+            )
         }
+    }
+
+    private func kpiCard(label: String, value: String, sub: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Circle().fill(tint).frame(width: 6, height: 6)
+                Text(label)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(ClearTheme.inkSecondary)
+            }
+            Text(value)
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .foregroundStyle(ClearTheme.inkPrimary)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(sub)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(ClearTheme.cardSurface)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .stroke(ClearTheme.cardBorder, lineWidth: 1)
+        )
     }
 
     // MARK: - Push-ups & Squats Progress
@@ -189,7 +222,7 @@ struct AnalyticsView: View {
                                 .foregroundStyle(ClearTheme.inkSecondary)
                         }
                     }
-                    .frame(height: 155)
+                    .frame(height: 160)
                 }
             }
         }
