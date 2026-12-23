@@ -29,7 +29,7 @@ jobs:
   ship:
     if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     name: Test, sign PushCall and upload
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 90
     env:
       FASTLANE_SKIP_UPDATE_CHECK: "1"
@@ -64,6 +64,7 @@ jobs:
             fi
           done
           xcodebuild -version
+          test "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" -ge 26
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --sdk watchos --show-sdk-version
 
