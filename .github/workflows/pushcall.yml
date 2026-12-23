@@ -29,7 +29,7 @@ jobs:
   ship:
     if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     name: Test, sign PushCall and upload
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 90
     env:
       FASTLANE_SKIP_UPDATE_CHECK: "1"
