@@ -29,6 +29,7 @@ jobs:
   ship:
     if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
     name: Test, sign PushCall and upload
+    environment: pushcall-internal
     runs-on: macos-15-intel
     timeout-minutes: 90
     env:
@@ -37,6 +38,26 @@ jobs:
       FASTLANE_OPT_OUT_USAGE: "1"
       RENEW_PROFILES: ${{ inputs.renew_profiles }}
     steps:
+      - name: Check PushCall signing configuration before installing dependencies
+        shell: bash
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          MATCH_PASSWORD_NEXT: ${{ secrets.MATCH_PASSWORD_NEXT }}
+          SIGNING_STORE_URL: ${{ secrets.SIGNING_STORE_URL }}
+          SIGNING_CERTIFICATE_ID: ${{ secrets.SIGNING_CERTIFICATE_ID }}
+          SIGNING_DEPLOY_KEY: ${{ secrets.SIGNING_DEPLOY_KEY }}
+        run: |
+          set -eu
+          missing=0
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY MATCH_PASSWORD_NEXT SIGNING_STORE_URL SIGNING_CERTIFICATE_ID SIGNING_DEPLOY_KEY; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Missing PushCall configuration: $name"
+              missing=1
+            fi
+          done
+          exit "$missing"
       - name: Checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -72,8 +93,7 @@ jobs:
         uses: ruby/setup-ruby@de492cf36cbab201753d720ce4f4e336cd688c94 # v1
         with:
           ruby-version: "3.3"
-          bundler-cache: false
-      - run: bundle install --jobs 4
+          bundler-cache: true
 
       - name: Check release tooling
         shell: bash
@@ -87,7 +107,8 @@ jobs:
         run: |
           swiftc App/RepCounter.swift App/Day.swift Tests/main.swift -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check"
-          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen espeak-ng
+          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
+          brew install xcodegen espeak-ng
           bash Tools/prepare.sh
 
       - name: Prepare Apple API key
