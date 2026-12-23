@@ -1,0 +1,149 @@
+name: PushCall internal TestFlight
+
+# Started only by the repository owner, on main. Secrets are not exposed to PRs.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: diagnose reads Apple & certificate; bootstrap prepares a profile, release uploads to TestFlight
+        type: choice
+        options:
+          - diagnose
+          - bootstrap
+          - release
+          - first-test
+        default: diagnose
+      renew_profiles:
+        description: Force regenerate App Store profiles (e.g. after capability updates)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pushcall-testflight
+  cancel-in-progress: false
+
+jobs:
+  ship:
+    if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    name: Test, sign PushCall and upload
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      FASTLANE_SKIP_UPDATE_CHECK: "1"
+      FASTLANE_HIDE_CHANGELOG: "1"
+      FASTLANE_OPT_OUT_USAGE: "1"
+      RENEW_PROFILES: ${{ inputs.renew_profiles }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Rookiei1/PushCall
+          ref: 3b5b1b17d43b6ea38120fa0e6870b5525e048a6c
+          persist-credentials: false
+
+      - name: Reject secret-shaped files
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git ls-files | grep -E '\.(p8|p12|mobileprovision|cer|pem|env)$'; then
+            echo "Refusing to run with key or profile files in the public tree."
+            exit 1
+          fi
+
+      - name: Select Xcode 26
+        shell: bash
+        run: |
+          set -euo pipefail
+          for candidate in /Applications/Xcode_26.6.app /Applications/Xcode_26.5.app /Applications/Xcode_26.4.1.app /Applications/Xcode_26.3.app; do
+            if [[ -d "$candidate" ]]; then
+              sudo xcode-select -s "$candidate"
+              break
+            fi
+          done
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk watchos --show-sdk-version
+
+      - name: Set up Ruby and fastlane
+        uses: ruby/setup-ruby@de492cf36cbab201753d720ce4f4e336cd688c94 # v1
+        with:
+          ruby-version: "3.3"
+          bundler-cache: false
+      - run: bundle install --jobs 4
+
+      - name: Check release tooling
+        shell: bash
+        run: |
+          set -euo pipefail
+          ruby -c fastlane/Fastfile
+          ruby -c ci/signing_identity.rb
+          python3 -m py_compile ci/*.py
+      - name: Test counter and prepare iPhone project
+        if: inputs.action == 'release' || inputs.action == 'first-test'
+        run: |
+          swiftc App/RepCounter.swift App/Day.swift Tests/main.swift -o "$RUNNER_TEMP/check"
+          "$RUNNER_TEMP/check"
+          HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen espeak-ng
+          bash Tools/prepare.sh
+
+      - name: Prepare Apple API key
+        run: python3 ci/prepare_apple_key.py
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          SIGNING_DEPLOY_KEY: ${{ secrets.SIGNING_DEPLOY_KEY }}
+
+      - name: Prepare read-only access to the private signing store
+        shell: bash
+        env:
+          SIGNING_DEPLOY_KEY: ${{ secrets.SIGNING_DEPLOY_KEY }}
+          SIGNING_STORE_URL: ${{ secrets.SIGNING_STORE_URL }}
+        run: |
+          set -euo pipefail
+          echo "::add-mask::$SIGNING_STORE_URL"
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+          if [[ ! -f "$HOME/.ssh/pushcall_signing" ]]; then
+            printf '%s\n' "$SIGNING_DEPLOY_KEY" > "$HOME/.ssh/pushcall_signing"
+            chmod 600 "$HOME/.ssh/pushcall_signing"
+          fi
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' >> "$HOME/.ssh/known_hosts"
+          printf 'Host github.com\n  IdentityFile ~/.ssh/pushcall_signing\n  IdentitiesOnly yes\n' >> "$HOME/.ssh/config"
+
+      - name: Diagnose, bootstrap or release
+        timeout-minutes: 50
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ inputs.action }}" in
+            diagnose) bundle exec fastlane ios diagnose ;;
+            bootstrap) bundle exec fastlane ios bootstrap ;;
+            first-test)
+              bundle exec fastlane ios diagnose
+              bundle exec fastlane ios bootstrap
+              bundle exec fastlane ios release_testflight
+              ;;
+            release) bundle exec fastlane ios release_testflight ;;
+            *) echo "Unknown action" >&2; exit 1 ;;
+          esac
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD_NEXT }}
+          SIGNING_CERTIFICATE_ID: ${{ secrets.SIGNING_CERTIFICATE_ID }}
+          SIGNING_STORE_URL: ${{ secrets.SIGNING_STORE_URL }}
+
+      - name: Remove temporary keys and keychain
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$HOME/.ssh/pushcall_signing"
+          rm -rf "$RUNNER_TEMP/pushcall-asc" "$RUNNER_TEMP/pushcall-profiles"
+          if [[ -f "$HOME/Library/Keychains/fastlane_tmp_keychain-db" ]]; then
+            security delete-keychain "$HOME/Library/Keychains/fastlane_tmp_keychain-db" || true
+          fi
+
