@@ -2,6 +2,9 @@ name: PushCall internal TestFlight
 
 # Started only by the repository owner, on main. Secrets are not exposed to PRs.
 on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/pushcall.yml']
   workflow_dispatch:
     inputs:
       action:
@@ -27,7 +30,7 @@ concurrency:
 
 jobs:
   ship:
-    if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.event_name == 'workflow_dispatch' || (github.event.before == '5c21d25a58483b339dbbc99f539c64c50dcc547c' && github.event.head_commit.message == 'Run first PushCall internal test with fixed profile settings'))
     name: Test, sign PushCall and upload
     environment: pushcall-internal
     runs-on: macos-15-intel
@@ -103,7 +106,7 @@ jobs:
           ruby -c ci/signing_identity.rb
           python3 -m py_compile ci/*.py
       - name: Test counter and prepare iPhone project
-        if: inputs.action == 'release' || inputs.action == 'first-test'
+        if: github.event_name == 'push' || inputs.action == 'release' || inputs.action == 'first-test'
         run: |
           swiftc App/RepCounter.swift App/Day.swift Tests/main.swift -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check"
@@ -118,6 +121,21 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
           SIGNING_DEPLOY_KEY: ${{ secrets.SIGNING_DEPLOY_KEY }}
+
+      - name: Stop first upload if Apple already has a build
+        if: github.event_name == 'push' || inputs.action == 'first-test'
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          bundle exec ruby -rjwt -ropenssl -rnet/http -rjson <<'RUBY'
+          key = OpenSSL::PKey.read(File.read(ENV.fetch("ASC_KEY_PATH")))
+          jwt = JWT.encode({iss: ENV.fetch("ISSUER"), exp: Time.now.to_i+300, aud: "appstoreconnect-v1"}, key, "ES256", {kid: ENV.fetch("KEY_ID")})
+          uri = URI("https://api.appstoreconnect.apple.com/v1/builds?filter%5Bapp%5D=6851235269&limit=1")
+          res = Net::HTTP.get_response(uri, {"Authorization"=>"Bearer #{jwt}"})
+          abort("Apple preflight HTTP #{res.code}") unless res.code == "200"
+          abort("Existing PushCall build - use release only after verification") unless JSON.parse(res.body).fetch("data").empty?
+          RUBY
 
       - name: Prepare read-only access to the private signing store
         shell: bash
@@ -141,7 +159,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          case "${{ inputs.action }}" in
+          case "${{ inputs.action || 'first-test' }}" in
             diagnose) bundle exec fastlane ios diagnose ;;
             bootstrap) bundle exec fastlane ios bootstrap ;;
             first-test)
