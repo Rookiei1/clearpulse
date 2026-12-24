@@ -2,9 +2,6 @@ name: PushCall internal TestFlight
 
 # Started only by the repository owner, on main. Secrets are not exposed to PRs.
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/pushcall.yml']
   workflow_dispatch:
     inputs:
       action:
@@ -187,45 +184,3 @@ jobs:
             security delete-keychain "$HOME/Library/Keychains/fastlane_tmp_keychain-db" || true
           fi
 
-
-  availability:
-    if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.event_name == 'push' && github.event.before == '55844aa4003fedbec55ccf6be5bba3e88b54322c' && github.event.head_commit.message == 'Confirm PushCall internal tester availability'
-    runs-on: ubuntu-24.04
-    environment: pushcall-internal
-    timeout-minutes: 5
-    steps:
-      - name: Checkout
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          repository: Rookiei1/PushCall
-          ref: e70c1cebe88da08d25360907ca0c96e079888244
-          persist-credentials: false
-
-      - name: Read internal TestFlight status
-        env:
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-        run: |
-          /usr/bin/python3 - <<'PY'
-          import jwt,os,json,time,urllib.request
-          from ci.prepare_apple_key import normalize_private_key
-          key=normalize_private_key(os.environ['ASC_PRIVATE_KEY'])
-          token=jwt.encode(dict(iss=os.environ['ASC_ISSUER_ID'],exp=int(time.time())+240,aud='appstoreconnect-v1'),key,algorithm='ES256',headers={'kid':os.environ['ASC_KEY_ID']})
-          def get(path):
-              req=urllib.request.Request('https://api.appstoreconnect.apple.com/v1/'+path,headers={'Authorization':'Bearer '+token})
-              with urllib.request.urlopen(req,timeout=25) as r:
-                  return json.load(r)['data']
-          builds=get('builds?filter[app]=6851235269')
-          print('builds',len(builds))
-          for b in builds[:2]:
-           print(b['id'],b['attributes']['version'],b['attributes']['processingState'],b['attributes']['expired'])
-           print('version',get('builds/'+b['id']+'/preReleaseVersion')['attributes']['version'])
-           print('internal state',get('builds/'+b['id']+'/buildBetaDetail')['attributes']['internalBuildState'])
-           groups=[g for g in get('betaGroups?filter[app]=6851235269') if g['attributes']['name']=='PushCall Internal' and g['attributes']['isInternalGroup']]
-           assert len(groups)==1
-           path='betaGroups/'+groups[0]['id']
-           print('in group',b['id'] in [x['id'] for x in get(path+'/builds')])
-           owners=[u['attributes']['username'].lower() for u in get('users') if 'ACCOUNT_HOLDER' in u['attributes']['roles']]
-           print('owner status',[u['attributes']['state'] for u in get(path+'/betaTesters') if (u['attributes'].get('email') or '').lower() in owners])
-          PY
