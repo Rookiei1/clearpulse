@@ -2,9 +2,6 @@ name: PushCall internal TestFlight
 
 # Started only by the repository owner, on main. Secrets are not exposed to PRs.
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/pushcall.yml']
   workflow_dispatch:
     inputs:
       action:
@@ -30,7 +27,7 @@ concurrency:
 
 jobs:
   ship:
-    if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.event_name == 'workflow_dispatch' || (github.event.before == 'fd8faa2c2be048c9b5e6a3328eb13a33d6a1a3f0' && github.event.head_commit.message == 'Ship PushCall icon, camera tutorial and score sharing for internal testing'))
+    if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && github.event_name == 'workflow_dispatch'
     name: Test, sign PushCall and upload
     environment: pushcall-internal
     runs-on: macos-15-intel
@@ -106,7 +103,7 @@ jobs:
           ruby -c ci/signing_identity.rb
           python3 -m py_compile ci/*.py
       - name: Test counter and prepare iPhone project
-        if: github.event_name == 'push' || inputs.action == 'release' || inputs.action == 'first-test'
+        if: inputs.action == 'release' || inputs.action == 'first-test'
         run: |
           swiftc App/RepCounter.swift App/Day.swift Tests/main.swift -o "$RUNNER_TEMP/check"
           "$RUNNER_TEMP/check"
@@ -159,7 +156,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          case "${{ inputs.action || 'release' }}" in
+          case "${{ inputs.action }}" in
             diagnose) bundle exec fastlane ios diagnose ;;
             bootstrap) bundle exec fastlane ios bootstrap ;;
             first-test)
@@ -176,28 +173,6 @@ jobs:
           MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD_NEXT }}
           SIGNING_CERTIFICATE_ID: ${{ secrets.SIGNING_CERTIFICATE_ID }}
           SIGNING_STORE_URL: ${{ secrets.SIGNING_STORE_URL }}
-
-      - name: Check internal distribution
-        if: github.event_name == 'push'
-        env:
-          KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
-        run: |
-          bundle exec ruby -rjwt -ropenssl -rnet/http -rjson <<'RUBY'
-          key = OpenSSL::PKey.read(File.read(ENV.fetch("ASC_KEY_PATH")))
-          jwt = JWT.encode({iss: ENV.fetch("ISSUER"), exp: Time.now.to_i+300, aud: "appstoreconnect-v1"}, key, "ES256", {kid: ENV.fetch("KEY_ID")})
-          get = lambda do |path|
-            uri = URI("https://api.appstoreconnect.apple.com/v1/" + path)
-            res = Net::HTTP.get_response(uri, {"Authorization"=>"Bearer #{jwt}"})
-            abort("Status HTTP #{res.code}") unless res.code == "200"
-            JSON.parse(res.body).fetch("data")
-          end
-          g = get.call("betaGroups?filter%5Bapp%5D=6851235269").find { |a| a["attributes"]["isInternalGroup"] && a["attributes"]["name"] == "PushCall Internal" }
-          b = get.call("builds?filter%5Bapp%5D=6851235269&sort=-uploadedDate&limit=1").first
-          state = get.call("builds/#{b['id']}/buildBetaDetail")["attributes"]["internalBuildState"]
-          access = get.call("betaGroups/#{g['id']}/builds").any? { |x| x["id"] == b["id"] }
-          puts "Internal result: #{b['attributes']['version']} #{b['attributes']['processingState']} #{state} group=#{access}"
-          RUBY
 
       - name: Remove temporary keys and keychain
         if: always()
