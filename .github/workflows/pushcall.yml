@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   ship:
-    if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.event_name == 'workflow_dispatch' || (github.event.before == '5c21d25a58483b339dbbc99f539c64c50dcc547c' && github.event.head_commit.message == 'Run first PushCall internal test with fixed profile settings'))
+    if: github.repository == 'Rookiei1/clearpulse' && github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && (github.event_name == 'workflow_dispatch' || (github.event.before == '18836e7faf3363218a2454a589269ea2233ecc83' && github.event.head_commit.message == 'Verify PushCall signing chain and deliver internal build'))
     name: Test, sign PushCall and upload
     environment: pushcall-internal
     runs-on: macos-15-intel
@@ -65,7 +65,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           repository: Rookiei1/PushCall
-          ref: 43777a2afad9d168ae5800bd4f4dda8f9a10e4d0
+          ref: ddbe338750b2fb23f06df211b722614973e7edf0
           persist-credentials: false
 
       - name: Reject secret-shaped files
